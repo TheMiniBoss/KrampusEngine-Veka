@@ -98,8 +98,9 @@ void EditorLayer::SaveLayout()
 void EditorLayer::Setup(VekaContext* _context, void* _user)
 {
 	auto& _editor = *static_cast<EditorLayer*>(_user);
+	_editor.SetupResolutionControls(_context);
 	for (ViewportToggle& _toggle : _editor.viewportToggles)
-		_toggle.state = veka_state_new_bool(_context, *_toggle.value);
+		_toggle.state = _toggle.value ? veka_state_new_bool(_context, *_toggle.value) : _editor.resolutionControls.show;
 	_editor.layout = veka_state_new_string(_context, _editor.lastLayout.c_str());
 	_editor.focusedPanel = veka_state_new_string(_context, "");
 	_editor.gizmoTool = veka_state_new_int(_context, static_cast<int>(_editor.gizmoMode));
@@ -108,9 +109,10 @@ void EditorLayer::Setup(VekaContext* _context, void* _user)
 	_editor.gizmoGridSnap = veka_state_new_bool(_context, _editor.editorSettings.snapToGrid);
 	_editor.gizmoRotationSnap = veka_state_new_bool(_context, _editor.viewportSettings.snapRotation);
 	_editor.gizmoScaleSnap = veka_state_new_bool(_context, _editor.viewportSettings.snapScale);
-	_editor.SetupResolutionControls(_context);
 	_editor.zoomOpen = veka_state_new_bool(_context, false);
 	_editor.zoomValue = veka_state_new_number(_context, 100.0);
+	_editor.overlaysOpen = veka_state_new_bool(_context, false);
+	_editor.overlayFilter = veka_state_new_string(_context, "");
 	_editor.bookmarkRenameOpen = veka_state_new_bool(_context, false);
 	_editor.bookmarkRenameText = veka_state_new_string(_context, "");
 }

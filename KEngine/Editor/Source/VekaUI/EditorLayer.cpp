@@ -4,6 +4,7 @@
 #include "Core/Engine.h"
 #include "Layers/ScreenSpace.h"
 #include "Managers/LevelManager.h"
+#include "Navigation/NavigationSystem.h"
 #include "Scene/Scene.h"
 #include "Utilities/Debug/Profiler.h"
 
@@ -62,6 +63,7 @@ void EditorLayer::OnDetach()
 	context.history.Clear();
 	SaveLayout();
 	ReleaseHost();
+	NavigationSystem::showNavigation = false;
 	engine.SetLevelPaused(false);
 	engine.GetWindowRef().ResetMouseViewport();
 	if (Level* _level = engine.GetLevelManager()->Peek()) _level->GetCameraManager().ClearViewOverride();
@@ -155,6 +157,7 @@ Bool EditorLayer::OnEvent(const sf::Event& _event)
 	if (_event.is<sf::Event::FocusLost>())
 	{
 		spaceHeld = false;
+		altHeld = false;
 		CancelPan();
 		primaryGesture = false;
 		CancelViewportSelection();
@@ -170,6 +173,12 @@ Bool EditorLayer::OnEvent(const sf::Event& _event)
 
 	const auto _translated = VekaUI::TranslateEvent(_event);
 	if (!_translated) return false;
+	if (_event.is<sf::Event::KeyPressed>() || _event.is<sf::Event::KeyReleased>())
+	{
+		const bool _alt = (_translated->modifiers & VEKA_MODIFIER_OPTION) != 0;
+		viewportChanged |= altHeld != _alt;
+		altHeld = _alt;
+	}
 	if (selectionBox && selectionBox->modifiers != _translated->modifiers
 		&& (_translated->kind == VEKA_HOST_EVENT_KIND_MODIFIERS || _translated->kind == VEKA_HOST_EVENT_KIND_KEY_DOWN
 			|| _translated->kind == VEKA_HOST_EVENT_KIND_KEY_UP))
@@ -198,6 +207,7 @@ void EditorLayer::OnRender(Window& _window)
 {
 	if (!host || !window.setActive(true) || !Resize(window.getSize())) return;
 	PROFILE_SCOPE("Editor");
+	const sf::Clock _viewportTime;
 	CaptureViewport();
 	UpdateBillboardTextures();
 	if (viewportChanged)
@@ -229,5 +239,6 @@ void EditorLayer::OnRender(Window& _window)
 	const sf::BlendMode _premultiplied(sf::BlendMode::Factor::One, sf::BlendMode::Factor::OneMinusSrcAlpha);
 	window.draw(sf::Sprite(overlay), sf::RenderStates(_premultiplied));
 	window.setView(_gameView);
+	viewportMilliseconds = _viewportTime.getElapsedTime().asSeconds() * 1000.f;
 	SaveLayout();
 }

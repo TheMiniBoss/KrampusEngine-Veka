@@ -1,6 +1,6 @@
 #include "EditorLayer.h"
 
-#include <cstdio>
+#include <format>
 #include <memory>
 
 using namespace Krampus;
@@ -105,22 +105,42 @@ void EditorLayer::DrawViewportGuides(VekaCanvasCtx* _canvas, float _width, float
 		}
 	}
 	_editor.DrawResolutionFrame(_canvas, _width, _height);
+	const auto _visible = _editor.DrawWorldOverlays(_canvas, static_cast<float>(_perUnit));
 	_editor.DrawViewportSelection(_canvas);
 	_editor.DrawBillboards(_canvas);
+	_editor.DrawSelectionDistances(_canvas);
 	_editor.DrawGizmo(_canvas);
-	if (_settings.showHints && _editor.viewportPointer)
+	const auto _caption = [&](const std::string& _text, bool _topRight)
 	{
-		const sf::Vector2f _pointer = *_editor.viewportPointer;
-		if (_pointer.x >= 0.f && _pointer.y >= 0.f && _pointer.x < _width && _pointer.y < _height)
+		float _textWidth = 0.f, _textHeight = 0.f;
+		veka_canvas_measure_text(_canvas, _text.c_str(), &_textWidth, &_textHeight);
+		if (_textWidth + 20.f > _width || _textHeight + 14.f > _height) return false;
+		const float _x = _topRight ? _width - _textWidth - 15.f : 5.f;
+		const float _y = _topRight ? 5.f : _height - _textHeight - 9.f;
+		const Path _background(veka_path_rounded_rect(_x, _y, _textWidth + 10.f, _textHeight + 4.f, 3.f), veka_path_free);
+		veka_canvas_fill(_canvas, _background.get(), { 0.06f, 0.07f, 0.08f, 0.82f }, VEKA_FILL_RULE_NON_ZERO);
+		veka_canvas_text(_canvas, _text.c_str(), _x + 5.f, _y + 2.f);
+		return true;
+	};
+	if (_settings.showStats)
+		_caption(std::format("{} fps   Viewport {:.2f} ms   {} visible   {} selected",
+			_editor.fps, _editor.viewportMilliseconds, _visible, _context.selection.size()), true);
+	if (_settings.showHints)
+	{
+		std::string _coordinates;
+		if (_editor.viewportPointer && sf::FloatRect({ 0.f, 0.f }, { _width, _height }).contains(*_editor.viewportPointer))
 		{
-			const sf::Vector2f _world = (_pointer - _origin) / static_cast<float>(_perUnit);
-			char _position[72];
-			std::snprintf(_position, sizeof(_position), "X %.0f  Y %.0f", _world.x, _world.y);
-			float _textWidth = 0.f, _textHeight = 0.f;
-			veka_canvas_measure_text(_canvas, _position, &_textWidth, &_textHeight);
-			const Path _background(veka_path_rect(5.f, _height - _textHeight - 9.f, _textWidth + 10.f, _textHeight + 4.f), veka_path_free);
-			veka_canvas_fill(_canvas, _background.get(), { 0.06f, 0.07f, 0.08f, 0.82f }, VEKA_FILL_RULE_NON_ZERO);
-			veka_canvas_text(_canvas, _position, 10.f, _height - _textHeight - 7.f);
+			const sf::Vector2f _world = (*_editor.viewportPointer - _origin) / static_cast<float>(_perUnit);
+			_coordinates = std::format("X {:.0f}  Y {:.0f}", _world.x, _world.y);
+		}
+		std::string _hint = _settings.panWithSpace ? "Right drag or Space+drag to pan" : "Right or middle drag to pan";
+		_hint += "   Wheel to zoom   F to focus   Right click for menu   Alt+drag to duplicate   Alt for distances";
+		if (!_coordinates.empty()) _hint += "   " + _coordinates;
+		if (!_caption(_hint, false))
+		{
+			_hint = "Right drag to pan   Wheel to zoom   F to focus   Alt for distances";
+			if (!_coordinates.empty()) _hint += "   " + _coordinates;
+			if (!_caption(_hint, false) && !_coordinates.empty()) _caption(_coordinates, false);
 		}
 	}
 }

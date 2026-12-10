@@ -44,6 +44,9 @@ namespace Krampus
 			const char* label;
 			const char* tooltip;
 			Bool* value;
+			const char* group = nullptr;
+			std::array<std::optional<bool>, 3> presetValues{};
+			bool inGridMenu = false;
 			VekaState* state = nullptr;
 		};
 
@@ -201,6 +204,7 @@ namespace Krampus
 		VekaElement* BuildStatusBar() const;
 		VekaElement* BuildViewport();
 		VekaElement* BuildViewportToolbar();
+		VekaElement* BuildOverlayControls();
 		VekaElement* BuildZoomControls();
 		VekaElement* BuildResolutionControls();
 		VekaElement* BuildBookmarkMenu();
@@ -231,7 +235,9 @@ namespace Krampus
 		void UpdateBillboardTextures();
 		void DrawBillboards(VekaCanvasCtx* _canvas) const;
 		void DrawViewportSelection(VekaCanvasCtx* _canvas) const;
-		VekaElement* BuildGizmoToolbar();
+		std::size_t DrawWorldOverlays(VekaCanvasCtx* _canvas, float _pointsPerUnit) const;
+		void DrawSelectionDistances(VekaCanvasCtx* _canvas) const;
+		VekaElement* BuildGizmoToolbar(bool _separateRow);
 		void DrawGizmo(VekaCanvasCtx* _canvas) const;
 		std::optional<GizmoGeometry> GetGizmo() const;
 		GizmoHandle HitGizmo(const GizmoGeometry& _geometry, sf::Vector2f _pointer) const;
@@ -259,12 +265,27 @@ namespace Krampus
 		bool customWindowFrame = false;
 		EditorSettings editorSettings;
 		ViewportSettings viewportSettings;
-		std::array<ViewportToggle, 5> viewportToggles{{
-			{ "Show Grid", "Draw the grid in the editor view.", &editorSettings.showGrid },
-			{ "Adaptive Grid", "Space the grid lines further apart when zooming out.", &viewportSettings.gridAdaptive },
-			{ "Axes and Origin", "Draw the world axes and mark the origin.", &viewportSettings.showAxes },
-			{ "Pixel Perfect", "Use exact pixel zoom steps and nearest-neighbor sampling.", &viewportSettings.pixelPerfect },
-			{ "Pixel Grid", "Draw each pixel when zoomed in with Pixel Perfect enabled.", &viewportSettings.pixelGrid },
+		std::array<ViewportToggle, 20> viewportToggles{{
+			{ "Grid", "Draw the grid in the editor view.", &editorSettings.showGrid, "Scene", { true, false, true }, true },
+			{ "Adaptive Grid", "Space the grid lines further apart when zooming out.", &viewportSettings.gridAdaptive, nullptr, {}, true },
+			{ "Axes and Origin", "Draw the world axes and mark the origin.", &viewportSettings.showAxes, "Scene", { true, false, true }, true },
+			{ "Pixel Perfect", "Use exact pixel zoom steps and nearest-neighbor sampling.", &viewportSettings.pixelPerfect, nullptr, {}, true },
+			{ "Pixel Grid", "Draw each pixel when zoomed in with Pixel Perfect enabled.", &viewportSettings.pixelGrid, nullptr, {}, true },
+			{ "Actor Icons", "Show the billboard icons for actors in the scene.", &editorSettings.showBillboards, "Scene", { true, false, true } },
+			{ "Navigation", "Show navigation meshes, links and paths.", &editorSettings.showNavigation, "Scene" },
+			{ "Camera Frames", "Draw the frame of each scene camera.", &viewportSettings.showCameras, "Scene", { true, false, true } },
+			{ "Audio Zones", "Draw the full-volume and half-volume ranges of spatial sounds.", &viewportSettings.showAudioZones, "Scene", { false, false, true } },
+			{ "Gizmo", "Show the move, rotate and scale handles.", &editorSettings.showGizmo, "Selection", { true, true, true } },
+			{ "Selection Outlines", "Draw outlines around selected actors.", &viewportSettings.showSelectionOutline, "Selection", { true, true, true } },
+			{ "Hover Outline", "Draw the outline and name of the actor under the pointer.", &viewportSettings.showHoverOutline, "Selection", { true, false, true } },
+			{ "Names", "Show the name of every visible actor.", &viewportSettings.showActorNames, "Actors", { false, false, true } },
+			{ "Pivots", "Mark each visible actor's position with a cross.", &viewportSettings.showPivots, "Actors", { false, false, true } },
+			{ "Bounds", "Draw the bounding box of each visible actor with a sprite.", &viewportSettings.showBounds, "Actors", { false, false, true } },
+			{ "Smart Guides", "Show alignments and equal gaps while moving actors.", &viewportSettings.smartGuides, "Precision", { true, std::nullopt, std::nullopt } },
+			{ "Distances (Alt)", "Hold Alt to show distances from the selection to the hovered actor or the origin.", &viewportSettings.showDistances, "Precision", { true, std::nullopt, true } },
+			{ "Resolution Frame", "Show the game frame at the chosen preview resolution.", nullptr, "Precision" },
+			{ "Help and Coordinates", "Show navigation shortcuts and the pointer's world coordinates.", &viewportSettings.showHints, "Viewport", { true, false, true } },
+			{ "Performance Stats", "Show frame rate, Viewport render time and actor counts.", &viewportSettings.showStats, "Viewport", { false, false, true } },
 		}};
 		EditorContext context;
 		VekaHost* host = nullptr;
@@ -279,6 +300,8 @@ namespace Krampus
 		ResolutionControls resolutionControls;
 		VekaState* zoomOpen = nullptr;
 		VekaState* zoomValue = nullptr;
+		VekaState* overlaysOpen = nullptr;
+		VekaState* overlayFilter = nullptr;
 		VekaState* bookmarkRenameOpen = nullptr;
 		VekaState* bookmarkRenameText = nullptr;
 		std::array<BookmarkSlot, 9> bookmarkSlots{};
@@ -301,6 +324,8 @@ namespace Krampus
 		double hoveredSince = 0.0;
 		std::unordered_map<std::string, BillboardTexture> billboardTextures;
 		bool viewportChanged = false;
+		bool altHeld = false;
+		float viewportMilliseconds = 0.f;
 		bool spaceHeld = false;
 		bool panWithPrimary = false;
 		std::uint32_t panButton = 0;

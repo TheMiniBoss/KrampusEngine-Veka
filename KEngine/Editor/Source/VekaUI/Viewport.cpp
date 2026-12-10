@@ -2,6 +2,7 @@
 
 #include "EditorScene.h"
 #include "Managers/LevelManager.h"
+#include "Navigation/NavigationSystem.h"
 #include "Utilities/Debug/Debug.h"
 
 #include <limits>
@@ -78,11 +79,13 @@ void EditorLayer::UpdateViewportSettings()
 	bool _changed = false;
 	for (ViewportToggle& _toggle : viewportToggles)
 	{
+		if (!_toggle.value) continue; // Resolution controls own the shared frame setting.
 		const bool _enabled = veka_state_get_bool(nullptr, _toggle.state);
 		if (*_toggle.value == _enabled) continue;
 		*_toggle.value = _enabled;
 		_changed = true;
 	}
+	NavigationSystem::showNavigation = editorSettings.showNavigation && !context.playing;
 	if (!_changed) return;
 	if (viewportSettings.pixelPerfect)
 	{
@@ -150,17 +153,14 @@ VekaElement* EditorLayer::BuildViewport()
 
 VekaElement* EditorLayer::BuildViewportToolbar()
 {
-	std::array<VekaElement*, std::tuple_size_v<decltype(viewportToggles)>> _gridItems;
-	for (std::size_t _i = 0; _i < _gridItems.size(); ++_i)
-	{
-		const ViewportToggle& _toggle = viewportToggles[_i];
-		_gridItems[_i] = veka_help(veka_toggle(_toggle.label, _toggle.state), _toggle.tooltip);
-	}
+	std::vector<VekaElement*> _gridItems;
+	for (const ViewportToggle& _toggle : viewportToggles)
+		if (_toggle.inGridMenu) _gridItems.push_back(veka_help(veka_toggle(_toggle.label, _toggle.state), _toggle.tooltip));
 	auto* _grid = veka_help(veka_menu("Grid", _gridItems.data(), _gridItems.size()), "Change the Viewport grid and pixel display.");
 	auto* _focus = veka_help(veka_button("Focus", FocusViewport, this), "Frame the selected actors, or the whole scene when no actor is selected.");
-	VekaElement* _cameraTools[]{ BuildZoomControls(), _grid, _focus, BuildResolutionControls(), BuildBookmarkMenu(), veka_spacer() };
-	VekaElement* _groups[]{ BuildGizmoToolbar(), veka_hstack(4.f, _cameraTools, std::size(_cameraTools)) };
-	const bool _narrow = viewportArea.x > 0.f && viewportArea.x < 820.f;
+	const bool _narrow = viewportArea.x > 0.f && viewportArea.x < 1050.f;
+	VekaElement* _cameraTools[]{ BuildZoomControls(), _grid, _focus, BuildResolutionControls(), BuildBookmarkMenu(), BuildOverlayControls(), veka_spacer() };
+	VekaElement* _groups[]{ BuildGizmoToolbar(_narrow), veka_hstack(4.f, _cameraTools, std::size(_cameraTools)) };
 	VekaElement* _toolbar = _narrow ? veka_vstack(4.f, _groups, std::size(_groups)) : veka_hstack(4.f, _groups, std::size(_groups));
 	return veka_disabled(veka_padding(_toolbar, 4.f), context.playing);
 }
@@ -186,6 +186,7 @@ void EditorLayer::TogglePlay(VekaContext* _context, void* _user)
 	auto& _editor = *static_cast<EditorLayer*>(_user);
 	veka_state_set_bool(_context, _editor.resolutionControls.popover, false);
 	veka_state_set_bool(_context, _editor.zoomOpen, false);
+	veka_state_set_bool(_context, _editor.overlaysOpen, false);
 	CancelBookmarkRename(_context, &_editor);
 	_editor.CancelPan();
 	_editor.FinishGizmoDrag(true);

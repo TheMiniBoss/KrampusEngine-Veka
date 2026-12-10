@@ -1,13 +1,16 @@
 #include "EditorLayer.h"
 
 #include "Actors/Actor.h"
+#include "Components/CameraComponent.h"
 #include "Components/PhysicsComponent.h"
+#include "Components/SpatialSoundComponent.h"
 #include "Components/SpriteComponent.h"
 #include "Graphics/Shapes/ShapeAssets.h"
 #include "Managers/LevelManager.h"
 #include "Utilities/Math/Polygon2D.h"
 
 #include <string_view>
+#include <format>
 #include <unordered_set>
 
 using namespace Krampus;
@@ -55,6 +58,20 @@ namespace
 	{
 		const VekaStrokeStyle _style = veka_stroke_style(_width);
 		veka_canvas_stroke(_canvas, _path, _color, &_style);
+	}
+
+	void StrokeRect(VekaCanvasCtx* _canvas, const sf::FloatRect& _rect, VekaColor _color, float _width = 1.f)
+	{
+		const Path _path(veka_path_rect(_rect.position.x, _rect.position.y, _rect.size.x, _rect.size.y), veka_path_free);
+		Stroke(_canvas, _path.get(), _color, _width);
+	}
+
+	void StrokeLine(VekaCanvasCtx* _canvas, sf::Vector2f _from, sf::Vector2f _to, VekaColor _color)
+	{
+		const Path _path(veka_path_new(), veka_path_free);
+		veka_path_move_to(_path.get(), _from.x, _from.y);
+		veka_path_line_to(_path.get(), _to.x, _to.y);
+		Stroke(_canvas, _path.get(), _color, 1.f);
 	}
 
 	void Label(VekaCanvasCtx* _canvas, sf::Vector2f _at, const std::string& _text)
@@ -476,4 +493,127 @@ void EditorLayer::DrawViewportSelection(VekaCanvasCtx* _canvas) const
 	for (Actor* _actor : ActorsInside(*selectionBox)) _outline(*_actor, _color, 1.f);
 	const char* _hint = _remove ? "Remove" : _add ? "Add" : viewportSettings.boxSelectInside ? "Fully inside" : "Touching";
 	Label(_canvas, _box.position + _box.size + sf::Vector2f{ 8.f, 4.f }, std::string(_hint) + "   Escape: cancel");
+}
+
+std::size_t EditorLayer::DrawWorldOverlays(VekaCanvasCtx* _canvas, float _pointsPerUnit) const
+{
+	Level* _level = context.GetLevel();
+	if (!_level || pictureBounds.size.x < 1.f || pictureBounds.size.y < 1.f) return 0;
+	const auto& _show = viewportSettings;
+	const bool _actorOverlay = _show.showActorNames || _show.showPivots || _show.showBounds || _show.showStats;
+	if (!_actorOverlay && !_show.showCameras && !_show.showAudioZones) return 0;
+
+	const sf::FloatRect _visible{ { -16.f, -16.f }, pictureBounds.size + sf::Vector2f{ 32.f, 32.f } };
+	constexpr VekaColor _faint{ 1.f, 1.f, 1.f, 0.62f };
+	constexpr VekaColor _cameraColor{ 0.28f, 0.91f, 0.57f, 0.68f };
+	constexpr VekaColor _soundColor{ 0.96f, 0.78f, 0.26f, 0.65f };
+	float _lineHeight = 0.f;
+	if (_show.showActorNames) veka_canvas_measure_text(_canvas, "Mg", nullptr, &_lineHeight);
+	std::size_t _count = 0;
+	for (const auto& _actor : _level->GetActorManager().GetActors())
+	{
+		if (!Visible(*_actor)) continue;
+		const auto* _camera = _show.showCameras ? _actor->GetComponent<CameraComponent>() : nullptr;
+		const auto* _sound = _show.showAudioZones ? _actor->GetComponent<SpatialSoundComponent>() : nullptr;
+		if (!_actorOverlay && !_camera && !_sound) continue;
+		const sf::FloatRect _world = BoundsOfActor(*_actor);
+		const sf::FloatRect _screen = Between(ViewportScreenPoint(_world.position), ViewportScreenPoint(_world.position + _world.size));
+		if (!Overlaps(_visible, _screen)) continue;
+		++_count;
+		const sf::Vector2f _pivot = ViewportScreenPoint(_actor->GetPosition());
+		if (_show.showBounds && _screen.size.x > 0.f && _screen.size.y > 0.f) StrokeRect(_canvas, _screen, _faint);
+		if (_show.showPivots)
+		{
+			const sf::Vector2f _x{ 5.f, 0.f }, _y{ 0.f, 5.f };
+			StrokeLine(_canvas, _pivot - _x, _pivot + _x, _faint);
+			StrokeLine(_canvas, _pivot - _y, _pivot + _y, _faint);
+		}
+		if (_show.showActorNames)
+			veka_canvas_text_styled(_canvas, _actor->GetName().c_str(), _screen.position.x, _screen.position.y - _lineHeight - 2.f, 0.f, _faint);
+		if (const sf::View* _view = _camera ? _camera->GetView() : nullptr)
+		{
+			const sf::Vector2f _half = _view->getSize() * 0.5f;
+			StrokeRect(_canvas, Between(ViewportScreenPoint(_view->getCenter() - _half), ViewportScreenPoint(_view->getCenter() + _half)), _cameraColor, 1.5f);
+		}
+		if (_sound)
+		{
+			const auto _ring = [&](float _distance, VekaColor _color, float _width)
+			{
+				const float _radius = _distance * _pointsPerUnit;
+				if (!std::isfinite(_radius) || _radius < 1.f || _radius > pictureBounds.size.length() + (_pivot - pictureBounds.size * 0.5f).length()) return;
+				const Path _circle(veka_path_circle(_pivot.x, _pivot.y, _radius), veka_path_free);
+				Stroke(_canvas, _circle.get(), _color, _width);
+			};
+			const float _distance = std::max(_sound->GetSound().GetMinDistance(), 1.f);
+			_ring(_distance, _soundColor, 1.5f);
+			if (const float _attenuation = _sound->GetAttenuation(); _attenuation > 0.f)
+				_ring(_distance + _distance / _attenuation, { _soundColor.r, _soundColor.g, _soundColor.b, _soundColor.a * 0.5f }, 1.f);
+		}
+	}
+	return _count;
+}
+
+void EditorLayer::DrawSelectionDistances(VekaCanvasCtx* _canvas) const
+{
+	if (!altHeld || !viewportSettings.showDistances || !viewportPointer || !context.selected || context.selectedWidget
+		|| gizmoDrag || selectionBox || panButton || throwingCamera || spaceHeld || (veka_host_wants(host) & VEKA_TAKEN_TEXT)) return;
+	const auto _roots = context.SelectedRoots();
+	if (_roots.empty()) return;
+	const auto _bounds = ActorBounds(_roots);
+	if (!_bounds) return;
+	constexpr VekaColor _guide{ 0.19f, 0.67f, 0.96f, 1.f }, _outline{ 0.19f, 0.67f, 0.96f, 0.6f };
+	const auto _measure = [&](sf::Vector2f _from, sf::Vector2f _to)
+	{
+		const float _length = (_to - _from).length();
+		if (_length < 0.5f) return;
+		const sf::Vector2f _a = ViewportScreenPoint(_from), _b = ViewportScreenPoint(_to);
+		StrokeLine(_canvas, _a, _b, _guide);
+		for (const sf::Vector2f _end : { _a, _b })
+		{
+			const Path _point(veka_path_circle(_end.x, _end.y, 2.5f), veka_path_free);
+			veka_canvas_fill(_canvas, _point.get(), _guide, VEKA_FILL_RULE_NON_ZERO);
+		}
+		const std::string _text = std::format("{:.0f}", _length);
+		float _width = 0.f, _height = 0.f;
+		veka_canvas_measure_text(_canvas, _text.c_str(), &_width, &_height);
+		Label(_canvas, (_a + _b - sf::Vector2f{ _width, _height }) * 0.5f, _text);
+	};
+	const sf::Vector2f _low = _bounds->position, _high = _low + _bounds->size;
+	const sf::Vector2f _center = _bounds->getCenter();
+	StrokeRect(_canvas, Between(ViewportScreenPoint(_low), ViewportScreenPoint(_high)), _outline);
+	const std::string _size = std::format("{:.0f} x {:.0f}", _bounds->size.x, _bounds->size.y);
+	float _width = 0.f;
+	veka_canvas_measure_text(_canvas, _size.c_str(), &_width, nullptr);
+	Label(_canvas, ViewportScreenPoint({ _center.x, _high.y }) + sf::Vector2f{ -_width * 0.5f, 6.f }, _size);
+
+	const sf::Vector2f _pivot = context.selected->GetPosition();
+	if (!hoveredActor || context.IsSelected(hoveredActor))
+	{
+		_measure({ 0.f, _pivot.y }, _pivot);
+		_measure({ _pivot.x, 0.f }, _pivot);
+		return;
+	}
+
+	const sf::FloatRect _other = BoundsOfActor(*hoveredActor);
+	const sf::Vector2f _bLow = _other.position, _bHigh = _bLow + _other.size;
+	StrokeRect(_canvas, Between(ViewportScreenPoint(_bLow), ViewportScreenPoint(_bHigh)), _outline);
+	if (_low.x >= _bLow.x && _high.x <= _bHigh.x && _low.y >= _bLow.y && _high.y <= _bHigh.y)
+	{
+		_measure({ _bLow.x, _center.y }, { _low.x, _center.y });
+		_measure({ _high.x, _center.y }, { _bHigh.x, _center.y });
+		_measure({ _center.x, _bLow.y }, { _center.x, _low.y });
+		_measure({ _center.x, _high.y }, { _center.x, _bHigh.y });
+	}
+	else
+	{
+		const float _x = _high.x > _bLow.x && _low.x < _bHigh.x ? (std::max(_low.x, _bLow.x) + std::min(_high.x, _bHigh.x)) * 0.5f : _center.x;
+		const float _y = _high.y > _bLow.y && _low.y < _bHigh.y ? (std::max(_low.y, _bLow.y) + std::min(_high.y, _bHigh.y)) * 0.5f : _center.y;
+		if (_bLow.x >= _high.x) _measure({ _high.x, _y }, { _bLow.x, _y });
+		if (_bHigh.x <= _low.x) _measure({ _bHigh.x, _y }, { _low.x, _y });
+		if (_bLow.y >= _high.y) _measure({ _x, _high.y }, { _x, _bLow.y });
+		if (_bHigh.y <= _low.y) _measure({ _x, _bHigh.y }, { _x, _low.y });
+	}
+	const sf::Vector2f _otherPivot = hoveredActor->GetPosition();
+	StrokeLine(_canvas, ViewportScreenPoint(_pivot), ViewportScreenPoint(_otherPivot), { _guide.r, _guide.g, _guide.b, 0.35f });
+	Label(_canvas, *viewportPointer + sf::Vector2f{ 14.f, 36.f }, std::format("Pivots  dX {:.0f}  dY {:.0f}", _otherPivot.x - _pivot.x, _otherPivot.y - _pivot.y));
 }

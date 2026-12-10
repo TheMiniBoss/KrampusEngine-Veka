@@ -124,7 +124,8 @@ bool EditorLayer::HandleCameraShortcut(const sf::Event::KeyPressed& _key)
 {
 	if (!viewportPointer || !context.cameraReady || context.playing || gizmoDrag || panButton || _key.alt || _key.shift || _key.system
 		|| (veka_host_wants(host) & VEKA_TAKEN_TEXT) || veka_state_get_bool(nullptr, bookmarkRenameOpen)
-		|| veka_state_get_bool(nullptr, zoomOpen) || veka_state_get_bool(nullptr, resolutionControls.popover)) return false;
+		|| veka_state_get_bool(nullptr, zoomOpen) || veka_state_get_bool(nullptr, resolutionControls.popover)
+		|| veka_state_get_bool(nullptr, overlaysOpen)) return false;
 	using Key = sf::Keyboard::Key;
 	if (_key.code >= Key::Num1 && _key.code <= Key::Num9)
 	{

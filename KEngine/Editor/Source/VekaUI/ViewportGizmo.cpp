@@ -31,7 +31,7 @@ namespace
 	}
 }
 
-VekaElement* EditorLayer::BuildGizmoToolbar()
+VekaElement* EditorLayer::BuildGizmoToolbar(bool _separateRow)
 {
 	const char* _tools[]{ "All", "Move", "Rotate", "Scale", "Select" };
 	const char* _pivots[]{ "Active actor", "Selection center", "Each actor" };
@@ -47,8 +47,10 @@ VekaElement* EditorLayer::BuildGizmoToolbar()
 		veka_help(veka_picker("Pivot", gizmoPivot, _pivots, std::size(_pivots), VEKA_PICKER_STYLE_MENU),
 			"Choose the pivot for rotation or scaling when several actors are selected."),
 		veka_help(veka_menu("Snap", _snapItems, std::size(_snapItems)), "Choose which gizmo transformations snap to their configured step."),
+		_separateRow ? veka_spacer() : nullptr,
 	};
-	return veka_disabled(veka_hstack(4.f, _items, std::size(_items)), gizmoDrag.has_value());
+	const std::size_t _count = _separateRow ? std::size(_items) : std::size(_items) - 1;
+	return veka_disabled(veka_hstack(4.f, _items, _count), gizmoDrag.has_value());
 }
 
 void EditorLayer::UpdateGizmoMode()
