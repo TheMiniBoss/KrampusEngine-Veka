@@ -195,7 +195,9 @@ Bool EditorLayer::OnEvent(const sf::Event& _event)
 
 void EditorLayer::UpdateCursor()
 {
-	const VekaCursor _kind = veka_host_wants(host) & VEKA_TAKEN_POINTER ? veka_host_cursor(host) : VEKA_CURSOR_ARROW;
+	const std::uint32_t _wants = veka_host_wants(host);
+	textInputActive = (_wants & VEKA_TAKEN_TEXT) != 0;
+	const VekaCursor _kind = _wants & VEKA_TAKEN_POINTER ? veka_host_cursor(host) : VEKA_CURSOR_ARROW;
 	if (currentCursor == _kind) return;
 	auto& _cursor = cursors[static_cast<std::size_t>(_kind)];
 	if (!_cursor) _cursor = sf::Cursor::createFromSystem(VekaUI::CursorType(_kind));

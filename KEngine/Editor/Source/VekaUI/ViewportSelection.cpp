@@ -556,7 +556,7 @@ std::size_t EditorLayer::DrawWorldOverlays(VekaCanvasCtx* _canvas, float _points
 void EditorLayer::DrawSelectionDistances(VekaCanvasCtx* _canvas) const
 {
 	if (!altHeld || !viewportSettings.showDistances || !viewportPointer || !context.selected || context.selectedWidget
-		|| gizmoDrag || selectionBox || panButton || throwingCamera || spaceHeld || (veka_host_wants(host) & VEKA_TAKEN_TEXT)) return;
+		|| gizmoDrag || selectionBox || panButton || throwingCamera || spaceHeld || textInputActive) return;
 	const auto _roots = context.SelectedRoots();
 	if (_roots.empty()) return;
 	const auto _bounds = ActorBounds(_roots);

@@ -325,6 +325,7 @@ namespace Krampus
 		std::unordered_map<std::string, BillboardTexture> billboardTextures;
 		bool viewportChanged = false;
 		bool altHeld = false;
+		bool textInputActive = false;
 		float viewportMilliseconds = 0.f;
 		bool spaceHeld = false;
 		bool panWithPrimary = false;
