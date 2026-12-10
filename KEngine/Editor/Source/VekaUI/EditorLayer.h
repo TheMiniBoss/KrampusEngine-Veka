@@ -1,0 +1,321 @@
+#pragma once
+
+#include "Core/Layer.h"
+#include "EditorSettings.h"
+#include "Utilities/Math/Transform.h"
+#include "ViewportSettings.h"
+#include <veka.h>
+
+#include <array>
+#include <memory>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace Krampus
+{
+	class CameraComponent;
+	class Engine;
+
+	class EditorLayer final : public Layer
+	{
+	public:
+		explicit EditorLayer(Engine* _engine);
+		~EditorLayer() override;
+
+		void OnAttach() override;
+		void OnDetach() override;
+		void OnUpdate(const Float& _deltaTime) override;
+		Bool OnEvent(const sf::Event& _event) override;
+		void OnRender(Window& _window) override;
+		Bool BlocksInput() const override { return !context.playing; }
+		bool IsReady() const { return host != nullptr; }
+
+	private:
+		struct PanelAction
+		{
+			EditorLayer* editor;
+			const char* id;
+		};
+
+		struct ViewportToggle
+		{
+			const char* label;
+			const char* tooltip;
+			Bool* value;
+			VekaState* state = nullptr;
+		};
+
+		struct SelectionBox
+		{
+			sf::Vector2f start;
+			sf::Vector2f end;
+			std::uint32_t modifiers;
+		};
+
+		struct BillboardTexture
+		{
+			std::shared_ptr<sf::Texture> source;
+			VekaTexture* image = nullptr;
+		};
+
+		struct ResolutionControls
+		{
+			VekaState* popover = nullptr;
+			VekaState* show = nullptr;
+			VekaState* preset = nullptr;
+			VekaState* width = nullptr;
+			VekaState* height = nullptr;
+			VekaState* safeArea = nullptr;
+			VekaState* camera = nullptr;
+		};
+
+		struct ResolutionFrame
+		{
+			sf::FloatRect world;
+			sf::Vector2f pixels;
+			const CameraComponent* camera;
+		};
+
+		struct CameraBookmark
+		{
+			sf::Vector2f center;
+			float zoom;
+			std::string name;
+		};
+
+		struct BookmarkSlot
+		{
+			EditorLayer* editor = nullptr;
+			int index = 0;
+		};
+
+		enum class GizmoMode { All, Move, Rotate, Scale, Select };
+		enum class GizmoHandle { None, MoveX, MoveY, MoveFree, Ring, ScaleX, ScaleY, ScaleAll };
+
+		struct GizmoGeometry
+		{
+			FVector2 pivot;
+			sf::Vector2f origin;
+			sf::Vector2f x;
+			sf::Vector2f y;
+			sf::Vector2f scaleX;
+			sf::Vector2f scaleY;
+			sf::Vector2f scaleAll;
+			float arrowLength;
+			float ringRadius;
+			float scaleReach;
+			bool move;
+			bool rotate;
+			bool scale;
+		};
+
+		struct SnapLock
+		{
+			bool active = false;
+			float value = 0.f;
+			int edge = 0;
+			float spanLow = 0.f;
+			float spanHigh = 0.f;
+		};
+
+		struct SnapGuide
+		{
+			FVector2 start;
+			FVector2 end;
+			std::string label;
+			bool gap = false;
+		};
+
+		struct GizmoDrag
+		{
+			GizmoHandle handle;
+			GizmoGeometry geometry;
+			sf::Vector2f start;
+			sf::Vector2f pointer;
+			FVector2 startWorld;
+			Transform leader;
+			int serial;
+			int pivotMode;
+			sf::FloatRect bounds;
+			std::vector<std::pair<Actor*, Transform>> actors;
+			std::vector<std::uint64_t> previousSelection;
+			std::optional<std::uint64_t> previousLeader;
+			float lastAngle = 0.f;
+			float angle = 0.f;
+			bool recorded = false;
+			bool duplicated = false;
+			SnapLock lockX;
+			SnapLock lockY;
+			std::vector<SnapGuide> guides;
+			std::string note;
+		};
+
+		static void Setup(VekaContext* _context, void* _user);
+		static VekaElement* Body(VekaContext* _context, void* _user);
+		static void ShowPanel(VekaContext* _context, void* _user);
+		static void ResetLayout(VekaContext* _context, void* _user);
+		static void Quit(VekaContext* _context, void* _user);
+		static void MinimizeWindow(VekaContext*, void* _user);
+		static void ToggleMaximizedWindow(VekaContext*, void* _user);
+		static void CloseWindow(VekaContext*, void* _user);
+		static void CaptionGeometry(VekaContext*, float _x, float _y, float _width, float _height, void* _user);
+		static void DrawWindowSizeIcon(VekaCanvasCtx* _canvas, float _width, float _height, void* _user);
+		static void TogglePlay(VekaContext* _context, void* _user);
+		static void ToggleGamePause(VekaContext* _context, void* _user);
+		static void AdvanceGameFrame(VekaContext* _context, void* _user);
+		static void Undo(VekaContext*, void* _user);
+		static void Redo(VekaContext*, void* _user);
+		static std::uint32_t GizmoCursor(float _x, float _y, void* _user);
+		static bool CanOpenViewportContext(float, float, void* _user);
+		static void PictureGeometry(VekaContext*, float _x, float _y, float _width, float _height, void* _user);
+		static void ViewportGeometry(VekaContext*, float, float, float _width, float _height, void* _user);
+		static void GameGeometry(float _x, float _y, float _width, float _height, void* _user);
+		static void Pan(VekaContext*, const VekaDragValue* _drag, void* _user);
+		static void EndPan(VekaContext*, const VekaDragValue* _drag, void* _user);
+		static void SelectInViewport(VekaContext*, const VekaDragValue* _drag, void* _user);
+		static void EndViewportSelection(VekaContext*, const VekaDragValue* _drag, void* _user);
+		static bool ViewportSelectionKey(VekaContext*, const char* _key, std::uint32_t _modifiers, void* _user);
+		static void OpenViewportContext(VekaContext*, float _x, float _y, void* _user);
+		static void FocusViewport(VekaContext*, void* _user);
+		static void FrameScene(VekaContext*, void* _user);
+		static void Wheel(VekaContext*, float _x, float _y, float _dx, float _dy, std::uint32_t _phase, void* _user);
+		static void ViewportHover(VekaContext*, bool _hovering, float _x, float _y, void* _user);
+		static void ResetCamera(VekaContext*, void* _user);
+		static void ResetZoom(VekaContext*, void* _user);
+		static void ToggleResolutionControls(VekaContext* _context, void* _user);
+		static void SetBookmark(VekaContext*, void* _user);
+		static void GoToBookmark(VekaContext*, void* _user);
+		static void BeginBookmarkRename(VekaContext* _context, void* _user);
+		static void FinishBookmarkRename(VekaContext* _context, void* _user);
+		static void CancelBookmarkRename(VekaContext* _context, void* _user);
+		static void DeleteBookmark(VekaContext*, void* _user);
+		static void NextBookmark(VekaContext*, void* _user);
+		static void PreviousBookmark(VekaContext*, void* _user);
+		static void DrawViewportGuides(VekaCanvasCtx* _canvas, float _width, float _height, void* _user);
+
+		VekaElement* BuildMenu();
+		VekaElement* BuildTitleBar();
+		VekaElement* BuildDock();
+		VekaElement* BuildStatusBar() const;
+		VekaElement* BuildViewport();
+		VekaElement* BuildViewportToolbar();
+		VekaElement* BuildResolutionControls();
+		VekaElement* BuildBookmarkMenu();
+		VekaElement* BuildBookmarkRename(VekaElement* _body);
+		VekaElement* BuildPlayControls();
+		void LoadLayout();
+		void RefreshStatus();
+		void SaveLayout();
+		void ReleaseHost();
+		void AttachWindowFrame();
+		void DetachWindowFrame();
+		bool Resize(sf::Vector2u _size);
+		void UpdateCursor();
+		void CaptureViewport();
+		void UpdateViewportSettings();
+		void SetupResolutionControls(VekaContext* _context);
+		void UpdateResolutionSettings();
+		std::vector<const CameraComponent*> ResolutionCameras() const;
+		std::optional<ResolutionFrame> GetResolutionFrame() const;
+		void DrawResolutionFrame(VekaCanvasCtx* _canvas, float _width, float _height) const;
+		void UpdateBookmarks();
+		bool SaveBookmark(int _slot, std::optional<CameraBookmark> _bookmark);
+		void CycleBookmark(int _direction);
+		void UpdateViewportSelection();
+		void CancelViewportSelection();
+		void FrameActors(bool _selectedOnly);
+		void UpdateBillboardTextures();
+		void DrawBillboards(VekaCanvasCtx* _canvas) const;
+		void DrawViewportSelection(VekaCanvasCtx* _canvas) const;
+		VekaElement* BuildGizmoToolbar();
+		void DrawGizmo(VekaCanvasCtx* _canvas) const;
+		std::optional<GizmoGeometry> GetGizmo() const;
+		GizmoHandle HitGizmo(const GizmoGeometry& _geometry, sf::Vector2f _pointer) const;
+		bool BeginGizmoDrag(const VekaDragValue& _value);
+		void UpdateGizmoDrag(const VekaDragValue& _value);
+		void FinishGizmoDrag(bool _cancel);
+		void UpdateGizmoMode();
+		std::optional<sf::FloatRect> ActorBounds(const std::vector<Actor*>& _actors) const;
+		sf::FloatRect BoundsOfActor(Actor& _actor) const;
+		FVector2 SnapGizmoMove(GizmoDrag& _drag, const FVector2& _move, bool _axisX, bool _axisY) const;
+		std::vector<Actor*> ActorsUnder(sf::Vector2f _point, bool _locked) const;
+		std::vector<Actor*> ActorsInside(const SelectionBox& _box) const;
+		sf::FloatRect BillboardBounds(Actor& _actor) const;
+		FVector2 ViewportWorldPoint(sf::Vector2f _point) const;
+		sf::Vector2f ViewportScreenPoint(FVector2 _point) const;
+		void UpdateCamera();
+		void CancelPan();
+		float ClampZoom(float _zoom) const;
+		void AimCamera(sf::Vector2f _center, float _zoom);
+		void SetPictureBounds(float _x, float _y, float _width, float _height);
+
+		Engine& engine;
+		sf::RenderWindow& window;
+		sf::FloatRect captionBounds;
+		bool customWindowFrame = false;
+		EditorSettings editorSettings;
+		ViewportSettings viewportSettings;
+		std::array<ViewportToggle, 5> viewportToggles{{
+			{ "Show Grid", "Draw the grid in the editor view.", &editorSettings.showGrid },
+			{ "Adaptive Grid", "Space the grid lines further apart when zooming out.", &viewportSettings.gridAdaptive },
+			{ "Axes and Origin", "Draw the world axes and mark the origin.", &viewportSettings.showAxes },
+			{ "Pixel Perfect", "Use exact pixel zoom steps and nearest-neighbor sampling.", &viewportSettings.pixelPerfect },
+			{ "Pixel Grid", "Draw each pixel when zoomed in with Pixel Perfect enabled.", &viewportSettings.pixelGrid },
+		}};
+		EditorContext context;
+		VekaHost* host = nullptr;
+		VekaState* layout = nullptr;
+		VekaState* focusedPanel = nullptr;
+		VekaState* gizmoTool = nullptr;
+		VekaState* gizmoLocal = nullptr;
+		VekaState* gizmoPivot = nullptr;
+		VekaState* gizmoGridSnap = nullptr;
+		VekaState* gizmoRotationSnap = nullptr;
+		VekaState* gizmoScaleSnap = nullptr;
+		ResolutionControls resolutionControls;
+		VekaState* bookmarkRenameOpen = nullptr;
+		VekaState* bookmarkRenameText = nullptr;
+		std::array<BookmarkSlot, 9> bookmarkSlots{};
+		std::array<std::optional<CameraBookmark>, 9> bookmarks;
+		std::string bookmarkScene;
+		int lastBookmark = -1;
+		int renamingBookmark = -1;
+		sf::Texture overlay;
+		sf::Texture viewportTexture;
+		VekaTexture* viewportImage = nullptr;
+		sf::FloatRect pictureBounds;
+		sf::Vector2f viewportArea;
+		std::optional<sf::Vector2f> viewportPointer;
+		std::optional<SelectionBox> selectionBox;
+		std::optional<std::uint64_t> contextActor;
+		bool primaryGesture = false;
+		GizmoMode gizmoMode = GizmoMode::All;
+		std::optional<GizmoDrag> gizmoDrag;
+		Actor* hoveredActor = nullptr;
+		double hoveredSince = 0.0;
+		std::unordered_map<std::string, BillboardTexture> billboardTextures;
+		bool viewportChanged = false;
+		bool spaceHeld = false;
+		bool panWithPrimary = false;
+		std::uint32_t panButton = 0;
+		sf::Vector2f panTranslation;
+		sf::Vector2f panVelocity;
+		bool throwingCamera = false;
+		bool glidingCamera = false;
+		std::optional<sf::Vector2f> zoomAnchor;
+		sf::Vector2f zoomOffset;
+		sf::Vector2f goalCenter;
+		float goalZoom = 1.f;
+		bool hasOverlay = false;
+		std::array<std::optional<sf::Cursor>, VEKA_CURSOR_CROSSHAIR + 1> cursors;
+		std::optional<VekaCursor> currentCursor;
+		std::vector<PanelAction> panelActions;
+		std::string lastLayout;
+		std::string sceneName;
+		std::size_t actorCount = 0;
+		int fps = 0;
+		double now = 0.0;
+	};
+}

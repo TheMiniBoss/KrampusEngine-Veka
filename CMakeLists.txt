@@ -36,6 +36,16 @@ else()
 endif()
 set(KRAMPUS_ARCH "x64")
 
+set(KRAMPUS_EDITOR_UI "Imgui" CACHE STRING "Editor UI backend (Imgui or Veka)")
+set_property(CACHE KRAMPUS_EDITOR_UI PROPERTY STRINGS Imgui Veka)
+if(NOT KRAMPUS_EDITOR_UI STREQUAL "Imgui" AND NOT KRAMPUS_EDITOR_UI STREQUAL "Veka")
+    message(FATAL_ERROR "KRAMPUS_EDITOR_UI must be Imgui or Veka")
+endif()
+set(KRAMPUS_EDITOR_BIN_SUBDIR Editor)
+if(KRAMPUS_EDITOR_UI STREQUAL "Veka")
+    set(KRAMPUS_EDITOR_BIN_SUBDIR EditorVeka)
+endif()
+
 # The code is in KEngine/; the generated projects go to Intermediate/<Engine|Game|Ship|Editor> (binaryDir of the preset).
 add_subdirectory(KEngine/Engine Engine)
 include(KEngine/CMake/Plugins.cmake)	# Plugins/<Name>: Plugin_<Name> targets, used by Game, Ship and Editor

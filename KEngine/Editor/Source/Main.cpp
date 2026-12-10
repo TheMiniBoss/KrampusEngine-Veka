@@ -1,6 +1,9 @@
 // Editor host: owns the window and the main loop, loads EditorModule.dll (engine + game + editor tools) and hot reloads it
 // whenever it is rebuilt (or when F5 is pressed). It does not link the engine on purpose.
 #include <SFML/Graphics.hpp>
+#ifdef KRAMPUS_EDITOR_VEKA
+#include <veka.h>
+#endif
 
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -33,6 +36,17 @@ class GameModule
 	fs::file_time_type		loadedStamp { };
 	int						counter		= 0;
 
+	fs::path liveDirectory;
+	std::string loadError;
+
+	bool LoadFailed(const char* _operation, const std::error_code& _error)
+	{
+		const std::string _message = std::string(_operation) + " (" + std::to_string(_error.value()) + "): " + _error.message();
+		if (_message != loadError) std::cerr << "[Editor] " << _message << std::endl;
+		loadError = _message;
+		return false;
+	}
+
 public:
 	/// Every link writes a new EditorModule_<time>.pdb (see KEngine/Editor/CMakeLists.txt). Keeps the newest ones, deletes the others;
 	/// a PDB still in use cannot be deleted and is just kept.
@@ -56,17 +70,14 @@ public:
 	explicit GameModule(const fs::path& _source)
 		: source(_source)
 	{
-		// Copies left behind by a crashed session.
-		std::error_code _error;
 		CleanOldPdbs(source.parent_path(), 2);
-		for (const fs::directory_entry& _entry : fs::directory_iterator(source.parent_path(), _error))
-			if (_entry.path().filename().string().starts_with("EditorModule_live_"))
-				fs::remove(_entry.path(), _error);
 	}
 
 	~GameModule()
 	{
 		Unload();
+		std::error_code _error;
+		if (!liveDirectory.empty()) fs::remove(liveDirectory, _error);
 	}
 
 	bool IsLoaded() const
@@ -107,16 +118,30 @@ public:
 		if (_stamp == fs::file_time_type{ }) return false;
 
 		std::error_code _error;
-		liveCopy = source.parent_path() / ("EditorModule_live_" + std::to_string(++counter) + ".dll");
-		fs::copy_file(source, liveCopy, fs::copy_options::overwrite_existing, _error);
-		if (_error) return false;
+		if (liveDirectory.empty())
+		{
+			// A running editor only needs read access to the staged build. Each process owns its reload copies.
+			const fs::path _temporary = fs::temp_directory_path(_error);
+			if (_error) return LoadFailed("Cannot locate the reload directory", _error);
+			const fs::path _directory = _temporary / ("KrampusEditor_" + std::to_string(GetCurrentProcessId())
+				+ "_" + std::to_string(GetTickCount64()));
+			fs::create_directory(_directory, _error);
+			if (_error) return LoadFailed("Cannot create the reload directory", _error);
+			liveDirectory = _directory;
+		}
+		liveCopy = liveDirectory / ("EditorModule_live_" + std::to_string(++counter) + ".dll");
+		if (!CopyFileW(source.c_str(), liveCopy.c_str(), TRUE))
+			return LoadFailed("Cannot copy EditorModule.dll", { static_cast<int>(GetLastError()), std::system_category() });
 
-		handle = LoadLibraryW(liveCopy.c_str());
+		// SFML and Steam are staged next to the executable, while the copied module lives in the reload directory.
+		handle = LoadLibraryExW(liveCopy.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
 		if (!handle)
 		{
+			const std::error_code _loadError(static_cast<int>(GetLastError()), std::system_category());
 			fs::remove(liveCopy, _error);
-			return false;
+			return LoadFailed("Cannot load EditorModule.dll", _loadError);
 		}
+		loadError.clear();
 
 		const auto _init = reinterpret_cast<InitFn>(GetProcAddress(handle, "GameInit"));
 		frame = reinterpret_cast<FrameFn>(GetProcAddress(handle, "GameFrame"));
@@ -253,11 +278,26 @@ int main()
 	else
 		EnterProjectRoot(_exeDir);
 	const ProjectFile::Project _project = ProjectFile::FindOrCreate(fs::current_path());
+#ifndef KRAMPUS_EDITOR_VEKA
 	ProjectFile::RegisterFileType(_exeDir / "Krampus Engine.exe");
+#endif
 	CrashReporter::Install();
 
 	const std::string _baseTitle = "Krampus Engine - " + _project.name;
+#ifdef KRAMPUS_EDITOR_VEKA
+	const auto _dockPlugin = (_exeDir / "plugins/veka/dock").u8string();
+	if (veka_plugin_load(reinterpret_cast<const char*>(_dockPlugin.c_str())) != 0)
+	{
+		std::cerr << "[Editor] Cannot load veka/dock: " << veka_last_error() << std::endl;
+		return 1;
+	}
+	sf::ContextSettings _gl;
+	_gl.majorVersion = 3;
+	_gl.minorVersion = 3;
+	sf::RenderWindow _window(sf::VideoMode({ 1600u, 900u }), _baseTitle, sf::Style::Default, sf::State::Windowed, _gl);
+#else
 	sf::RenderWindow _window(sf::VideoMode({ 1600u, 900u }), _baseTitle);
+#endif
 	_window.setVerticalSyncEnabled(true);
 	// The logo in the title bar and the taskbar (the exe has it too: PackTool --icon, KEngine/Editor/CMakeLists.txt), 64 px (a 650 px
 	// picture shows in the title bar but not in the taskbar).

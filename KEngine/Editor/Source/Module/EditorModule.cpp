@@ -25,8 +25,18 @@ MODULE_API bool GameInit(void* _hostWindow)
 
 		engine = std::make_unique<Krampus::Engine>(static_cast<sf::RenderWindow*>(_hostWindow));
 		Krampus::EditorLayer* _editor = engine->GetLayerStack().PushOverlay<Krampus::EditorLayer>(engine.get());
+#ifdef KRAMPUS_EDITOR_VEKA
+		if (!_editor->IsReady())
+		{
+			engine->Stop();
+			engine.reset();
+			return false;
+		}
+#endif
 		Krampus::GameStart(*engine);
+#ifndef KRAMPUS_EDITOR_VEKA
 		_editor->RestoreSession();	// after a hot reload: the scene being edited instead of the first scene
+#endif
 		return true;
 	}
 	catch (const Krampus::Exception& _exception)

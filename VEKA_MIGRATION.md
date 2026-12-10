@@ -1,0 +1,51 @@
+# KrampusEngine Veka migration
+
+The `KRAMPUS_EDITOR_UI` CMake option selects one editor backend per build. `Imgui` is the default. `Veka` requires the released SDK v0.26.0 or newer and produces `Krampus Engine Veka.exe` in the `EditorVeka` binary directory.
+
+| Panel or tool | Status | Veka API |
+|---|---|---|
+| Title bar, main menu, status bar and dock layout | Shell running. The Veka title bar shows the project name and the window controls. Windows handles caption dragging, edge resizing and the maximized work area. Default splits, internal detach, layout save and restoration are verified in the Veka editor. | `veka_on_geometry_change`, `veka_canvas`, `veka_button`, `veka_menu`, `veka_help`, `veka_plugin_view`, `veka_plugin_call_text` |
+| Viewport | Scene picture, camera navigation, grid, Play controls, actor selection, billboard drawing, actor/scene framing, actor gizmo, and camera resolution preview are integrated. The preview includes size presets, aspect ratios, custom dimensions, a camera selector, safe area and snapping to the displayed frame. HUD handles, remaining toolbar and overlays, and asset placement are pending. | `veka_texture_from_native`, `veka_host_passthrough`, `veka_canvas`, `veka_cursor_at`, `veka_drag_gesture_buttons`, `veka_context_menu_on_release`, `veka_popover`, `veka_picker`, `veka_int_field` |
+| Hierarchy | Dock placeholder | `veka_outline_group_ex`, `veka_draggable`, `veka_drop_destination` |
+| Inspector | Dock placeholder | `veka_number_field`, `veka_int_field`, `veka_slider_exact_entry`, `veka_picker`, `veka_help` |
+| Content | Dock placeholder | `veka_lazy_vgrid`, `veka_draggable`, `veka_host_external_drag` |
+| Console | Dock placeholder | `veka_default_scroll_anchor`, `veka_text_field`, `veka_text_selection` |
+| Profiler | Dock placeholder | `veka_chart_ex`, `veka_table`, `veka_table_on_column_resize` |
+| Network | Dock placeholder | `veka_table`, `veka_table_grid_lines` |
+| History | Undo and Redo work from the Edit menu and shortcuts. The docked history panel is pending. | `veka_table`, `veka_button`, `veka_keyboard_shortcut` |
+| Plugins window | Dock placeholder | `veka_table`, `veka_table_on_column_resize`, `veka_toggle` |
+| Settings | Dock placeholder | `veka_picker`, `veka_number_field`, `veka_toggle`, `veka_help` |
+| Shortcuts | Dock placeholder | `veka_shortcut_recorder`, `veka_key_label` |
+| Command Palette | Dock placeholder | `veka_text_field`, `veka_keyboard_shortcut` |
+| Animation Editor | Dock placeholder | `veka_canvas`, `veka_drag_gesture`, `veka_menu` |
+| Animation Graph | Dock placeholder | `veka_canvas`, `veka_drag_gesture`, `veka_menu` |
+| Shape Editor | Dock placeholder | `veka_canvas`, `veka_drag_gesture`, `veka_context_menu_on_release` |
+| Sprite Editor | Dock placeholder | `veka_canvas`, `veka_image_texture_region`, `veka_drag_gesture` |
+| Curve Editor | Dock placeholder | `veka_canvas`, `veka_drag_gesture`, `veka_focused`, `veka_keyboard_shortcut` |
+| Shader Editor | Dock placeholder | `veka_text_editor`, `veka_canvas`, `veka_image_texture` |
+| Input Mapping Editor | Dock placeholder | `veka_outline_group_ex`, `veka_table`, `veka_table_on_column_resize` |
+| Input Debugger | Dock placeholder | `veka_table`, `veka_table_on_column_resize` |
+| Object asset editors | Dock placeholder | `veka_picker`, `veka_number_field`, `veka_help` |
+| Gameplay Tags | Dock placeholder | `veka_outline_group_ex`, `veka_text_field` |
+| Notifications | Pending | `veka_zstack`, `veka_text` |
+| Scene-safety and quit dialogs | Pending | `veka_sheet`, `veka_interactive_dismiss_disabled` |
+| Editor plugin contributions | Pending | `VekaBodyFn`, `veka_plugin_view`, `veka_menu` |
+| Theme and fonts | Pending | `veka_theme_set_color`, `veka_font_register_file`, `veka_font_merge`, `veka_font_custom` |
+
+## Milestone 1 validation
+
+- Both backends built the Debug Editor, Game, KrampusGame and EngineTests targets, and the Ship Package target. EngineTests passed all 71 cases for each backend.
+- Both executables opened their respective test copies of the project. In Veka, the default splits rendered, Hierarchy floated inside the SFML window, and the saved overlay was restored on restart. The Veka link command excludes the ImGui library.
+
+## Milestone 2 validation in progress
+
+- The SFML host retest with Veka `v0.25.0-261209.16` confirmed secondary and middle drags, velocity, capture through release outside the picture, and the stationary right-click menu. See [the capability report](VEKA_MISSING_FEATURES.md#3-viewport-panning-with-secondary-and-middle-buttons).
+- In the running Veka editor, wheel zoom changed the zoom level from 100% to 115% under the pointer, and the right-click camera menu reset the view. The Grid menu toggled the grid and saved the preference in the isolated test project. Play ran the level, Pause and Next Frame returned to the paused state, and Stop restored the scene and the `MainMenu` status label.
+- An independent C SDK host test verified the payload and local coordinates needed for an asset preview and cancellation with Escape. Asset placement in KrampusEngine still needs the Viewport and Content panel integration.
+- Both backends built the Debug Editor, Game, KrampusGame and EngineTests targets and the Ship Package target. EngineTests passed all 71 cases on each backend.
+- In the Veka editor, actor clicking and rectangle selection produced selection outlines. Releasing the rectangle in the neighboring Inspector panel still selected the actors. A stationary right-click selected the sprite and offered **Focus Actor**, which framed it. The background menu offered **Frame Scene**, which fitted the level. The ImGui fallback also opened the isolated MainMenu scene.
+- The v0.26.0 SFML retest resolved the gizmo cursor finding and passed primary, secondary and middle drags, Escape and right-click context actions. See [finding 4](VEKA_MISSING_FEATURES.md#4-cursor-feedback-on-custom-gizmo-handles).
+- With the rebuilt Veka editor objects running in an isolated SFML window, a free drag moved the test actor from `(663, 330)` to `(835, 422)`. Undo and Redo restored both positions. Rotation and X scaling each produced one undoable edit. Escape restored an in-progress move. Alt-drag increased the scene from five actors to six without moving the original. Undo and Escape each removed the extra actor in their respective tests.
+- The Veka editor started with the staged v0.26.0 DLL. The Debug Editor, Game, KrampusGame and EngineTests targets and the Ship Package target built. All 71 engine tests passed.
+- The custom title bar was verified in a separate editor process. Dragging the caption moved the window, the resize corner relaid out the docked Viewport, and the window controls passed minimize, maximize, restore and close checks. The maximized client matched the monitor work area.
+- The Veka resolution popover applied the 640 × 360 preset and a custom 768 × 720 frame with its 90% safe area. The custom size survived a restart, the narrower toolbar stayed usable, and the frame returned after Stop. With object snapping enabled, the isolated runtime moved the test actor's edge from x=497.551 to the preview edge at x=339.200 after an unsnapped request at x=345.460.

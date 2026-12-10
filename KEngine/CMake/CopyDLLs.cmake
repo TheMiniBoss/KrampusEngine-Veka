@@ -42,3 +42,8 @@ endforeach()
 if(STEAM_BIN_DIR AND EXISTS "${STEAM_BIN_DIR}/steam_api64.dll")
     file(COPY_FILE "${STEAM_BIN_DIR}/steam_api64.dll" "${OUT_DIR}/steam_api64.dll" ONLY_IF_DIFFERENT)
 endif()
+
+if(VEKA_DLL)
+    file(COPY_FILE "${VEKA_DLL}" "${OUT_DIR}/veka.dll" ONLY_IF_DIFFERENT)
+    file(COPY "${VEKA_PLUGINS_DIR}/" DESTINATION "${OUT_DIR}/plugins")
+endif()

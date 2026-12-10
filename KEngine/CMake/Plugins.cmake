@@ -122,7 +122,7 @@ static const ::Krampus::PluginRegistrar krampusPluginRegistrar_@PLUGIN_NAME@ { \
 
     # Editor part: only when the plugin has one.
     file(GLOB_RECURSE EDITOR_FILES CONFIGURE_DEPENDS "${PLUGIN_DIR}/Source/Editor/*.h" "${PLUGIN_DIR}/Source/Editor/*.cpp")
-    if(EDITOR_FILES)
+    if(EDITOR_FILES AND KRAMPUS_EDITOR_UI STREQUAL "Imgui")
         set(EDITOR_TARGET "Plugin_${PLUGIN_NAME}Editor")
         add_library(${EDITOR_TARGET} OBJECT ${EDITOR_FILES})
         source_group(TREE "${PLUGIN_DIR}" FILES ${EDITOR_FILES})

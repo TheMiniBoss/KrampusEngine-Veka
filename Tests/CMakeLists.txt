@@ -31,4 +31,4 @@ set_target_properties(EngineTests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${TESTS_B
 # The SFML and Steam DLLs are copied next to the editor: found through PATH.
 add_test(NAME EngineTests COMMAND EngineTests)
 set_tests_properties(EngineTests PROPERTIES ENVIRONMENT_MODIFICATION
-    "PATH=path_list_prepend:${CMAKE_SOURCE_DIR}/Binaries/${KRAMPUS_PLATFORM}-${KRAMPUS_ARCH}/$<CONFIG>/Editor")
+    "PATH=path_list_prepend:${CMAKE_SOURCE_DIR}/Binaries/${KRAMPUS_PLATFORM}-${KRAMPUS_ARCH}/$<CONFIG>/${KRAMPUS_EDITOR_BIN_SUBDIR}")
