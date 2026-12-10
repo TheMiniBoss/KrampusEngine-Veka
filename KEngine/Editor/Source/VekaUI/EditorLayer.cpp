@@ -8,6 +8,8 @@
 #include "Scene/Scene.h"
 #include "Utilities/Debug/Profiler.h"
 
+#include <utility>
+
 using namespace Krampus;
 
 namespace
@@ -60,6 +62,7 @@ void EditorLayer::OnDetach()
 {
 	if (!host) return;
 	FinishGizmoDrag(true);
+	ClearIsolation();
 	context.history.Clear();
 	SaveLayout();
 	ReleaseHost();
@@ -96,6 +99,7 @@ void EditorLayer::OnUpdate(const Float&)
 	UpdateCamera();
 	RefreshStatus();
 	UpdateBookmarks();
+	UpdateIsolation();
 	UpdateViewportSelection();
 }
 
@@ -158,21 +162,41 @@ Bool EditorLayer::OnEvent(const sf::Event& _event)
 	{
 		spaceHeld = false;
 		altHeld = false;
+		isolationKeyHeld = false;
+		immersiveKeyHeld = false;
 		CancelPan();
 		primaryGesture = false;
 		CancelViewportSelection();
 		FinishGizmoDrag(true);
 		viewportPointer.reset();
 	}
-	if (const auto* _key = _event.getIf<sf::Event::KeyPressed>(); _key && _key->code == sf::Keyboard::Key::Space)
-		spaceHeld = true;
-	if (const auto* _key = _event.getIf<sf::Event::KeyReleased>(); _key && _key->code == sf::Keyboard::Key::Space)
-		spaceHeld = false;
+	const auto* _pressed = _event.getIf<sf::Event::KeyPressed>();
+	bool _repeatedModeKey = false;
+	if (_pressed)
+	{
+		using Key = sf::Keyboard::Key;
+		if (_pressed->code == Key::Space) spaceHeld = true;
+		if (_pressed->code == Key::I) _repeatedModeKey = std::exchange(isolationKeyHeld, true);
+		if (_pressed->code == Key::F11) _repeatedModeKey = std::exchange(immersiveKeyHeld, true);
+		if (_pressed->code == Key::Escape && (gizmoDrag || selectionBox))
+		{
+			FinishGizmoDrag(true);
+			CancelViewportSelection();
+			return true;
+		}
+	}
+	if (const auto* _key = _event.getIf<sf::Event::KeyReleased>())
+	{
+		if (_key->code == sf::Keyboard::Key::Space) spaceHeld = false;
+		if (_key->code == sf::Keyboard::Key::I) isolationKeyHeld = false;
+		if (_key->code == sf::Keyboard::Key::F11) immersiveKeyHeld = false;
+	}
 	if (const auto* _button = _event.getIf<sf::Event::MouseButtonPressed>(); _button && _button->button == sf::Mouse::Button::Left)
 		panWithPrimary = spaceHeld && viewportSettings.panWithSpace && !(veka_host_wants(host) & VEKA_TAKEN_TEXT);
 
-	const auto _translated = VekaUI::TranslateEvent(_event);
+	auto _translated = VekaUI::TranslateEvent(_event);
 	if (!_translated) return false;
+	_translated->repeat = _repeatedModeKey;
 	if (_event.is<sf::Event::KeyPressed>() || _event.is<sf::Event::KeyReleased>())
 	{
 		const bool _alt = (_translated->modifiers & VEKA_MODIFIER_OPTION) != 0;
@@ -188,8 +212,7 @@ Bool EditorLayer::OnEvent(const sf::Event& _event)
 	}
 	const std::uint32_t _taken = veka_host_event(host, &*_translated);
 	UpdateCursor();
-	if (!_taken)
-		if (const auto* _key = _event.getIf<sf::Event::KeyPressed>(); _key && HandleCameraShortcut(*_key)) return true;
+	if (!_taken && _pressed && !_repeatedModeKey && (HandleImmersiveShortcut(*_pressed) || HandleCameraShortcut(*_pressed))) return true;
 	return _taken != 0;
 }
 

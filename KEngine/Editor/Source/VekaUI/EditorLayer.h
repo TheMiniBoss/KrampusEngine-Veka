@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace Krampus
@@ -179,7 +180,6 @@ namespace Krampus
 		static void EndPan(VekaContext*, const VekaDragValue* _drag, void* _user);
 		static void SelectInViewport(VekaContext*, const VekaDragValue* _drag, void* _user);
 		static void EndViewportSelection(VekaContext*, const VekaDragValue* _drag, void* _user);
-		static bool ViewportSelectionKey(VekaContext*, const char* _key, std::uint32_t _modifiers, void* _user);
 		static void OpenViewportContext(VekaContext*, float _x, float _y, void* _user);
 		static void FocusViewport(VekaContext*, void* _user);
 		static void FrameScene(VekaContext*, void* _user);
@@ -196,6 +196,8 @@ namespace Krampus
 		static void DeleteBookmark(VekaContext*, void* _user);
 		static void NextBookmark(VekaContext*, void* _user);
 		static void PreviousBookmark(VekaContext*, void* _user);
+		static void ToggleIsolation(VekaContext*, void* _user);
+		static void ToggleImmersiveViewport(VekaContext*, void* _user);
 		static void DrawViewportGuides(VekaCanvasCtx* _canvas, float _width, float _height, void* _user);
 
 		VekaElement* BuildMenu();
@@ -204,6 +206,9 @@ namespace Krampus
 		VekaElement* BuildStatusBar() const;
 		VekaElement* BuildViewport();
 		VekaElement* BuildViewportToolbar();
+		VekaElement* BuildViewportModes();
+		VekaElement* BuildIsolationBar();
+		VekaElement* BuildImmersiveBar();
 		VekaElement* BuildOverlayControls();
 		VekaElement* BuildZoomControls();
 		VekaElement* BuildResolutionControls();
@@ -230,6 +235,11 @@ namespace Krampus
 		bool SaveBookmark(int _slot, std::optional<CameraBookmark> _bookmark);
 		void CycleBookmark(int _direction);
 		void UpdateViewportSelection();
+		void UpdateIsolation();
+		void ApplyIsolation();
+		void ClearIsolation();
+		bool ImmersiveShortcutAvailable() const;
+		bool HandleImmersiveShortcut(const sf::Event::KeyPressed& _key);
 		void CancelViewportSelection();
 		void FrameActors(bool _selectedOnly);
 		void UpdateBillboardTextures();
@@ -318,6 +328,11 @@ namespace Krampus
 		std::optional<SelectionBox> selectionBox;
 		std::optional<std::uint64_t> contextActor;
 		bool primaryGesture = false;
+		std::unordered_set<std::uint64_t> isolationRoots;
+		std::filesystem::path isolationScene;
+		bool immersiveViewport = false;
+		bool isolationKeyHeld = false;
+		bool immersiveKeyHeld = false;
 		GizmoMode gizmoMode = GizmoMode::All;
 		std::optional<GizmoDrag> gizmoDrag;
 		Actor* hoveredActor = nullptr;

@@ -9,7 +9,6 @@
 #include "Managers/LevelManager.h"
 #include "Utilities/Math/Polygon2D.h"
 
-#include <string_view>
 #include <format>
 #include <unordered_set>
 
@@ -314,15 +313,6 @@ void EditorLayer::CancelViewportSelection()
 	if (!selectionBox) return;
 	selectionBox.reset();
 	viewportChanged = true;
-}
-
-bool EditorLayer::ViewportSelectionKey(VekaContext*, const char* _key, std::uint32_t, void* _user)
-{
-	auto& _editor = *static_cast<EditorLayer*>(_user);
-	if ((!_editor.selectionBox && !_editor.gizmoDrag) || std::string_view(_key) != "escape") return false;
-	_editor.FinishGizmoDrag(true);
-	_editor.CancelViewportSelection();
-	return true;
 }
 
 void EditorLayer::OpenViewportContext(VekaContext*, float _x, float _y, void* _user)

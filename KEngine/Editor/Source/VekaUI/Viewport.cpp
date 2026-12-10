@@ -123,7 +123,6 @@ VekaElement* EditorLayer::BuildViewport()
 				Pan, EndPan, VEKA_GESTURE_PRIORITY_NORMAL, this);
 			_picture = veka_on_scroll_wheel(_picture, Wheel, this);
 			_picture = veka_cursor_at(_picture, GizmoCursor, this);
-			_picture = veka_keyboard_shortcut(veka_on_any_key(_picture, ViewportSelectionKey, this), "escape", 0);
 			_picture = veka_on_right_click(_picture, OpenViewportContext, this);
 			_picture = veka_context_menu_accepts(_picture, CanOpenViewportContext, this);
 			std::vector<VekaElement*> _cameraActions;
@@ -147,8 +146,10 @@ VekaElement* EditorLayer::BuildViewport()
 		{ "maxWidth", veka_number(_unbounded) }, { "maxHeight", veka_number(_unbounded) } };
 	_area = veka_on_geometry_change(veka_modifier(_area, "frame", _fill, std::size(_fill)), ViewportGeometry, this);
 	_area = veka_background(_area, { 0.06f, 0.06f, 0.07f, 1.f });
-	VekaElement* _parts[]{ BuildViewportToolbar(), _area };
-	return veka_vstack(0.f, _parts, std::size(_parts));
+	std::vector<VekaElement*> _parts{ BuildViewportToolbar() };
+	if (!context.playing && !isolationRoots.empty()) _parts.push_back(BuildIsolationBar());
+	_parts.push_back(_area);
+	return veka_vstack(0.f, _parts.data(), _parts.size());
 }
 
 VekaElement* EditorLayer::BuildViewportToolbar()
@@ -158,8 +159,8 @@ VekaElement* EditorLayer::BuildViewportToolbar()
 		if (_toggle.inGridMenu) _gridItems.push_back(veka_help(veka_toggle(_toggle.label, _toggle.state), _toggle.tooltip));
 	auto* _grid = veka_help(veka_menu("Grid", _gridItems.data(), _gridItems.size()), "Change the Viewport grid and pixel display.");
 	auto* _focus = veka_help(veka_button("Focus", FocusViewport, this), "Frame the selected actors, or the whole scene when no actor is selected.");
-	const bool _narrow = viewportArea.x > 0.f && viewportArea.x < 1050.f;
-	VekaElement* _cameraTools[]{ BuildZoomControls(), _grid, _focus, BuildResolutionControls(), BuildBookmarkMenu(), BuildOverlayControls(), veka_spacer() };
+	const bool _narrow = viewportArea.x > 0.f && viewportArea.x < 1140.f;
+	VekaElement* _cameraTools[]{ BuildZoomControls(), _grid, _focus, BuildResolutionControls(), BuildBookmarkMenu(), BuildOverlayControls(), BuildViewportModes(), veka_spacer() };
 	VekaElement* _groups[]{ BuildGizmoToolbar(_narrow), veka_hstack(4.f, _cameraTools, std::size(_cameraTools)) };
 	VekaElement* _toolbar = _narrow ? veka_vstack(4.f, _groups, std::size(_groups)) : veka_hstack(4.f, _groups, std::size(_groups));
 	return veka_disabled(veka_padding(_toolbar, 4.f), context.playing);
@@ -198,7 +199,11 @@ void EditorLayer::TogglePlay(VekaContext* _context, void* _user)
 	try
 	{
 		if (_editor.context.playing) Stop(_editor.context);
-		else Play(_editor.context);
+		else
+		{
+			Play(_editor.context);
+			if (!_editor.isolationRoots.empty()) _editor.ApplyIsolation();
+		}
 	}
 	catch (const std::exception& _error)
 	{

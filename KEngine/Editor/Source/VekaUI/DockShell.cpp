@@ -126,12 +126,17 @@ VekaElement* EditorLayer::Body(VekaContext*, void* _user)
 		_parts.push_back(_editor.BuildTitleBar());
 		_parts.push_back(veka_divider());
 	}
-	_parts.push_back(_editor.BuildMenu());
+	_parts.push_back(_editor.immersiveViewport ? _editor.BuildImmersiveBar() : _editor.BuildMenu());
 	_parts.push_back(veka_divider());
-	_parts.push_back(_editor.BuildDock());
-	_parts.push_back(veka_divider());
-	_parts.push_back(_editor.BuildStatusBar());
-	return veka_color_scheme(_editor.BuildBookmarkRename(veka_vstack(0.f, _parts.data(), _parts.size())), VEKA_COLOR_SCHEME_DARK);
+	_parts.push_back(_editor.immersiveViewport ? _editor.BuildViewport() : _editor.BuildDock());
+	if (!_editor.immersiveViewport)
+	{
+		_parts.push_back(veka_divider());
+		_parts.push_back(_editor.BuildStatusBar());
+	}
+	auto* _body = _editor.BuildBookmarkRename(veka_vstack(0.f, _parts.data(), _parts.size()));
+	if (_editor.immersiveViewport) _body = veka_on_key_press(_body, "escape", ToggleImmersiveViewport, &_editor);
+	return veka_color_scheme(_body, VEKA_COLOR_SCHEME_DARK);
 }
 
 void EditorLayer::ShowPanel(VekaContext* _context, void* _user)
@@ -163,6 +168,12 @@ VekaElement* EditorLayer::BuildMenu()
 	const auto _panelMenu = [this](const char* _title, Menu _menu)
 	{
 		std::vector<VekaElement*> _items;
+		if (_menu == Menu::View)
+		{
+			auto* _immersive = veka_keyboard_shortcut(veka_button("Immersive Viewport", ToggleImmersiveViewport, this), "f11", 0);
+			_items.push_back(veka_help(_immersive, "Fill the editor work area with the Viewport. F11 toggles this mode."));
+			_items.push_back(veka_divider());
+		}
 		for (std::size_t _i = 0; _i < std::size(panels); ++_i)
 		{
 			const Panel& _panel = panels[_i];

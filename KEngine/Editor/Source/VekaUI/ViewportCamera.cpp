@@ -145,6 +145,7 @@ bool EditorLayer::HandleCameraShortcut(const sf::Event::KeyPressed& _key)
 	{
 	case Key::F: FocusViewport(nullptr, this); return true;
 	case Key::Home: FrameScene(nullptr, this); return true;
+	case Key::I: ToggleIsolation(nullptr, this); return true;
 	// The SDK treats a leading period as a key-name prefix. Read the literal key from the host.
 	case Key::Period: CycleBookmark(1); return true;
 	case Key::Comma: CycleBookmark(-1); return true;
