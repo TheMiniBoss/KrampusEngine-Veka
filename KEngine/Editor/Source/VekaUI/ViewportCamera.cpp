@@ -120,6 +120,91 @@ void EditorLayer::ResetZoom(VekaContext*, void* _user)
 	_editor.AimCamera(Center(_editor.context), 1.f);
 }
 
+bool EditorLayer::HandleCameraShortcut(const sf::Event::KeyPressed& _key)
+{
+	if (!viewportPointer || !context.cameraReady || context.playing || gizmoDrag || panButton || _key.alt || _key.shift || _key.system
+		|| (veka_host_wants(host) & VEKA_TAKEN_TEXT) || veka_state_get_bool(nullptr, bookmarkRenameOpen)
+		|| veka_state_get_bool(nullptr, zoomOpen) || veka_state_get_bool(nullptr, resolutionControls.popover)) return false;
+	using Key = sf::Keyboard::Key;
+	if (_key.code >= Key::Num1 && _key.code <= Key::Num9)
+	{
+		const int _index = static_cast<int>(_key.code) - static_cast<int>(Key::Num1);
+		if (_key.control) SetBookmark(nullptr, &bookmarkSlots[_index]);
+		else if (bookmarks[_index]) GoToBookmark(nullptr, &bookmarkSlots[_index]);
+		else return false;
+		return true;
+	}
+	if (_key.control && _key.code == Key::Num0)
+	{
+		ResetZoom(nullptr, this);
+		return true;
+	}
+	if (_key.control) return false;
+	switch (_key.code)
+	{
+	case Key::F: FocusViewport(nullptr, this); return true;
+	case Key::Home: FrameScene(nullptr, this); return true;
+	// The SDK treats a leading period as a key-name prefix. Read the literal key from the host.
+	case Key::Period: CycleBookmark(1); return true;
+	case Key::Comma: CycleBookmark(-1); return true;
+	default: return false;
+	}
+}
+
+VekaElement* EditorLayer::BuildZoomControls()
+{
+	const auto _toggle = [](VekaContext* _cx, void* _user)
+	{
+		auto& _editor = *static_cast<EditorLayer*>(_user);
+		const bool _show = !veka_state_get_bool(_cx, _editor.zoomOpen);
+		if (_show) veka_state_set_number(_cx, _editor.zoomValue, _editor.context.cameraZoom * 100.0);
+		veka_state_set_bool(_cx, _editor.zoomOpen, _show);
+	};
+	const std::string _label = std::to_string(static_cast<int>(std::lround(context.cameraZoom * 100.f))) + "%";
+	auto* _button = veka_help(veka_button(_label.c_str(), _toggle, this), "Choose a preset or enter the editor camera zoom in percent.");
+	if (!veka_state_get_bool(nullptr, zoomOpen)) return veka_popover(_button, zoomOpen, veka_spacer());
+
+	const auto _preset = [&]<int Percent>(const char* _label)
+	{
+		return veka_button(_label, [](VekaContext* _cx, void* _user)
+		{
+			auto& _editor = *static_cast<EditorLayer*>(_user);
+			_editor.AimCamera(Center(_editor.context), Percent / 100.f);
+			veka_state_set_bool(_cx, _editor.zoomOpen, false);
+		}, this);
+	};
+	VekaElement* _presets[]{ _preset.operator()<25>("25%"), _preset.operator()<50>("50%"),
+		_preset.operator()<100>("100%"), _preset.operator()<200>("200%"), _preset.operator()<400>("400%") };
+	const auto _submit = [](VekaContext* _cx, void* _user)
+	{
+		auto& _editor = *static_cast<EditorLayer*>(_user);
+		const double _value = veka_state_get_number(_cx, _editor.zoomValue);
+		if (std::isfinite(_value) && _value > 0) _editor.AimCamera(Center(_editor.context), static_cast<float>(_value / 100.));
+		veka_state_set_bool(_cx, _editor.zoomOpen, false);
+	};
+	VekaNumberFormat _format = veka_number_format();
+	_format.has_range = true;
+	_format.min = std::max(0.01f, std::min(viewportSettings.zoomMin, viewportSettings.zoomMax)) * 100.0;
+	_format.max = std::max<double>(_format.min, std::max(viewportSettings.zoomMin, viewportSettings.zoomMax) * 100.0);
+	auto* _field = veka_help(veka_on_submit(veka_number_field("Zoom", zoomValue, &_format), _submit, this),
+		"Enter the editor camera zoom in percent, then press Enter or Apply.");
+	VekaElement* _entry[]{ veka_text("Zoom (%)"), veka_spacer(), veka_frame(_field, 78.f, -1.f), veka_button("Apply", _submit, this) };
+	const auto _frame = [&]<bool Selection>(const char* _label)
+	{
+		return veka_button(_label, [](VekaContext* _cx, void* _user)
+		{
+			auto& _editor = *static_cast<EditorLayer*>(_user);
+			_editor.FrameActors(Selection);
+			veka_state_set_bool(_cx, _editor.zoomOpen, false);
+		}, this);
+	};
+	VekaElement* _framing[]{ veka_help(veka_disabled(_frame.operator()<true>("Focus Selection"), !context.selected),
+		"Frame the selected actors and their children."), _frame.operator()<false>("Frame Scene") };
+	VekaElement* _parts[]{ veka_hstack(4.f, _presets, std::size(_presets)), veka_divider(),
+		veka_hstack(6.f, _entry, std::size(_entry)), veka_divider(), veka_hstack(6.f, _framing, std::size(_framing)) };
+	return veka_popover(_button, zoomOpen, veka_padding(veka_vstack(6.f, _parts, std::size(_parts)), 10.f));
+}
+
 void EditorLayer::UpdateCamera()
 {
 	Level* _level = context.GetLevel();

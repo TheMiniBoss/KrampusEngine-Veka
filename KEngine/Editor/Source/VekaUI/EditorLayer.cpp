@@ -179,6 +179,8 @@ Bool EditorLayer::OnEvent(const sf::Event& _event)
 	}
 	const std::uint32_t _taken = veka_host_event(host, &*_translated);
 	UpdateCursor();
+	if (!_taken)
+		if (const auto* _key = _event.getIf<sf::Event::KeyPressed>(); _key && HandleCameraShortcut(*_key)) return true;
 	return _taken != 0;
 }
 

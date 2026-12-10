@@ -229,16 +229,16 @@ VekaElement* EditorLayer::BuildBookmarkMenu()
 		{
 			if (!_free) _free = &_slot;
 			const std::string _label = "Slot " + _key;
-			auto* _set = veka_keyboard_shortcut(veka_button(_label.c_str(), SetBookmark, &_slot), _key.c_str(), VEKA_MODIFIER_CONTROL);
+			auto* _set = veka_button(_label.c_str(), SetBookmark, &_slot);
 			_emptySlots.push_back(veka_help(_set, "Save the current camera view in this slot."));
 			continue;
 		}
 		_any = true;
 		const std::string _label = std::format("{}  {}  ({:.0f}%)", _key, _bookmark->name, _bookmark->zoom * 100.f);
 		VekaElement* _actions[]{
-			veka_help(veka_keyboard_shortcut(veka_button("Go", GoToBookmark, &_slot), _key.c_str(), 0), "Return to the saved camera view."),
-			veka_help(veka_keyboard_shortcut(veka_button("Update to this view", SetBookmark, &_slot), _key.c_str(), VEKA_MODIFIER_CONTROL), "Store the current camera position and zoom in this bookmark."),
-			veka_help(veka_button("Rename…", BeginBookmarkRename, &_slot), "Change the name of this camera bookmark."),
+			veka_help(veka_button("Go", GoToBookmark, &_slot), "Return to the saved camera view."),
+			veka_help(veka_button("Update to this view", SetBookmark, &_slot), "Store the current camera position and zoom in this bookmark."),
+			veka_help(veka_button("Rename...", BeginBookmarkRename, &_slot), "Change the name of this camera bookmark."),
 			veka_help(veka_button("Delete", DeleteBookmark, &_slot), "Remove this camera bookmark from the scene."),
 		};
 		_items.push_back(veka_menu(_label.c_str(), _actions, std::size(_actions)));
@@ -250,11 +250,9 @@ VekaElement* EditorLayer::BuildBookmarkMenu()
 		_items.push_back(veka_help(veka_button("Add Bookmark Here", SetBookmark, _free), "Save the current camera view in the first free slot."));
 		_items.push_back(veka_menu("Set an empty slot", _emptySlots.data(), _emptySlots.size()));
 	}
-	_items.push_back(veka_help(veka_disabled(veka_keyboard_shortcut(veka_button("Next", NextBookmark, this), ".", 0), !_any), "Go to the next saved camera view."));
-	_items.push_back(veka_help(veka_disabled(veka_keyboard_shortcut(veka_button("Previous", PreviousBookmark, this), ",", 0), !_any), "Go to the previous saved camera view."));
-	auto* _menu = veka_help(veka_menu("Bookmarks", _items.data(), _items.size()), "Save or recall named camera views for this scene.");
-	if (!_menu) LOG_ERROR(std::string("Veka bookmark menu: ") + veka_last_error());
-	return _menu;
+	_items.push_back(veka_help(veka_disabled(veka_button("Next", NextBookmark, this), !_any), "Go to the next saved camera view with Period."));
+	_items.push_back(veka_help(veka_disabled(veka_button("Previous", PreviousBookmark, this), !_any), "Go to the previous saved camera view with Comma."));
+	return veka_help(veka_menu("Bookmarks", _items.data(), _items.size()), "Save with Ctrl+1 to Ctrl+9 and recall with 1 to 9 over the Viewport.");
 }
 
 VekaElement* EditorLayer::BuildBookmarkRename(VekaElement* _body)
@@ -264,7 +262,5 @@ VekaElement* EditorLayer::BuildBookmarkRename(VekaElement* _body)
 	VekaElement* _buttons[]{ veka_spacer(), veka_button("Cancel", CancelBookmarkRename, this), veka_button("Rename", FinishBookmarkRename, this) };
 	VekaElement* _parts[]{ veka_font_weight(veka_text("Rename Camera Bookmark"), VEKA_WEIGHT_SEMIBOLD),
 		_field, veka_hstack(8.f, _buttons, std::size(_buttons)) };
-	auto* _sheet = veka_sheet(_body, bookmarkRenameOpen, veka_frame(veka_padding(veka_vstack(12.f, _parts, std::size(_parts)), 16.f), 320.f, -1.f));
-	if (!_sheet) LOG_ERROR(std::string("Veka bookmark sheet: ") + veka_last_error());
-	return _sheet;
+	return veka_sheet(_body, bookmarkRenameOpen, veka_frame(veka_padding(veka_vstack(12.f, _parts, std::size(_parts)), 16.f), 320.f, -1.f));
 }

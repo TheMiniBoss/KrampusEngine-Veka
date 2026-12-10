@@ -109,6 +109,8 @@ void EditorLayer::Setup(VekaContext* _context, void* _user)
 	_editor.gizmoRotationSnap = veka_state_new_bool(_context, _editor.viewportSettings.snapRotation);
 	_editor.gizmoScaleSnap = veka_state_new_bool(_context, _editor.viewportSettings.snapScale);
 	_editor.SetupResolutionControls(_context);
+	_editor.zoomOpen = veka_state_new_bool(_context, false);
+	_editor.zoomValue = veka_state_new_number(_context, 100.0);
 	_editor.bookmarkRenameOpen = veka_state_new_bool(_context, false);
 	_editor.bookmarkRenameText = veka_state_new_string(_context, "");
 }

@@ -150,8 +150,6 @@ VekaElement* EditorLayer::BuildViewport()
 
 VekaElement* EditorLayer::BuildViewportToolbar()
 {
-	const std::string _zoom = std::to_string(static_cast<int>(std::lround(context.cameraZoom * 100.f))) + "%";
-	auto* _zoomButton = veka_help(veka_button(_zoom.c_str(), ResetZoom, this), "Reset the editor camera to 100% zoom.");
 	std::array<VekaElement*, std::tuple_size_v<decltype(viewportToggles)>> _gridItems;
 	for (std::size_t _i = 0; _i < _gridItems.size(); ++_i)
 	{
@@ -160,7 +158,7 @@ VekaElement* EditorLayer::BuildViewportToolbar()
 	}
 	auto* _grid = veka_help(veka_menu("Grid", _gridItems.data(), _gridItems.size()), "Change the Viewport grid and pixel display.");
 	auto* _focus = veka_help(veka_button("Focus", FocusViewport, this), "Frame the selected actors, or the whole scene when no actor is selected.");
-	VekaElement* _cameraTools[]{ _zoomButton, _grid, _focus, BuildResolutionControls(), BuildBookmarkMenu(), veka_spacer() };
+	VekaElement* _cameraTools[]{ BuildZoomControls(), _grid, _focus, BuildResolutionControls(), BuildBookmarkMenu(), veka_spacer() };
 	VekaElement* _groups[]{ BuildGizmoToolbar(), veka_hstack(4.f, _cameraTools, std::size(_cameraTools)) };
 	const bool _narrow = viewportArea.x > 0.f && viewportArea.x < 820.f;
 	VekaElement* _toolbar = _narrow ? veka_vstack(4.f, _groups, std::size(_groups)) : veka_hstack(4.f, _groups, std::size(_groups));
@@ -187,6 +185,7 @@ void EditorLayer::TogglePlay(VekaContext* _context, void* _user)
 {
 	auto& _editor = *static_cast<EditorLayer*>(_user);
 	veka_state_set_bool(_context, _editor.resolutionControls.popover, false);
+	veka_state_set_bool(_context, _editor.zoomOpen, false);
 	CancelBookmarkRename(_context, &_editor);
 	_editor.CancelPan();
 	_editor.FinishGizmoDrag(true);

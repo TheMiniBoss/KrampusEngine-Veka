@@ -201,6 +201,7 @@ namespace Krampus
 		VekaElement* BuildStatusBar() const;
 		VekaElement* BuildViewport();
 		VekaElement* BuildViewportToolbar();
+		VekaElement* BuildZoomControls();
 		VekaElement* BuildResolutionControls();
 		VekaElement* BuildBookmarkMenu();
 		VekaElement* BuildBookmarkRename(VekaElement* _body);
@@ -221,6 +222,7 @@ namespace Krampus
 		std::optional<ResolutionFrame> GetResolutionFrame() const;
 		void DrawResolutionFrame(VekaCanvasCtx* _canvas, float _width, float _height) const;
 		void UpdateBookmarks();
+		bool HandleCameraShortcut(const sf::Event::KeyPressed& _key);
 		bool SaveBookmark(int _slot, std::optional<CameraBookmark> _bookmark);
 		void CycleBookmark(int _direction);
 		void UpdateViewportSelection();
@@ -275,6 +277,8 @@ namespace Krampus
 		VekaState* gizmoRotationSnap = nullptr;
 		VekaState* gizmoScaleSnap = nullptr;
 		ResolutionControls resolutionControls;
+		VekaState* zoomOpen = nullptr;
+		VekaState* zoomValue = nullptr;
 		VekaState* bookmarkRenameOpen = nullptr;
 		VekaState* bookmarkRenameText = nullptr;
 		std::array<BookmarkSlot, 9> bookmarkSlots{};
