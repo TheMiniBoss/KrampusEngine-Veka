@@ -20,6 +20,7 @@ namespace Krampus
 	class Engine;
 	class ITransformable;
 	class Widget;
+	class ClassInfo;
 
 	class EditorLayer final : public Layer
 	{
@@ -84,6 +85,39 @@ namespace Krampus
 			EditorLayer* editor;
 			std::filesystem::path path;
 			bool folder;
+			bool thumbnailRequested = false;
+			bool thumbnailAttempted = false;
+			BillboardTexture thumbnail;
+		};
+
+		struct HierarchyRow
+		{
+			EditorLayer* editor;
+			int serial;
+			int parent = -1;
+			Actor* actor = nullptr;
+			Widget* widget = nullptr;
+			std::uint64_t actorId = 0;
+			std::string name;
+			std::string className;
+			bool hidden = false;
+			bool locked = false;
+			bool attached = false;
+			bool operator==(const HierarchyRow&) const = default;
+		};
+
+		struct HierarchyTree
+		{
+			std::vector<HierarchyRow> rows;
+			std::vector<int32_t> parents;
+			std::unique_ptr<bool[]> expanded;
+		};
+
+		struct HierarchyClassAction
+		{
+			EditorLayer* editor;
+			ClassInfo* type;
+			bool widget;
 		};
 
 		struct AssetPlacement
@@ -236,12 +270,39 @@ namespace Krampus
 		VekaElement* BuildMenu();
 		VekaElement* BuildTitleBar();
 		VekaElement* BuildDock();
+		VekaElement* BuildHierarchyPanel();
+		VekaElement* BuildHierarchyRename(VekaElement* _body);
+		void UpdateHierarchy();
+		void SelectHierarchyRow(const HierarchyRow& _row, std::uint32_t _modifiers);
+		void ReparentHierarchyRow(const HierarchyRow& _item, const HierarchyRow* _target);
+		std::optional<HierarchyRow> DecodeHierarchyDrag(const VekaDragItem* _items, std::size_t _count) const;
+		bool HierarchyRowAlive(const HierarchyRow& _row) const;
+		bool HandleHierarchyShortcut(const sf::Event::KeyPressed& _key);
+		static VekaElement* BuildHierarchyRow(VekaContext*, std::size_t _index, void* _user);
+		static void HierarchyGeometry(VekaContext*, float _x, float _y, float _width, float _height, void* _user);
+		static void ClickHierarchyRow(VekaContext*, float, float, std::uint32_t, void* _user);
+		static void FrameHierarchyRow(VekaContext*, float, float, std::uint32_t, void* _user);
+		static void AddHierarchyObject(VekaContext*, void* _user);
+		static void BeginHierarchyRename(VekaContext*, void* _user);
+		static void FinishHierarchyRename(VekaContext*, void* _user);
+		static void CancelHierarchyRename(VekaContext*, void* _user);
+		static void DeleteHierarchyRow(VekaContext*, void* _user);
+		static void DeleteHierarchySelection(VekaContext*, void* _user);
+		static void ToggleHierarchyHidden(VekaContext*, void* _user);
+		static void ToggleHierarchyLocked(VekaContext*, void* _user);
+		static void UnparentHierarchyRow(VekaContext*, void* _user);
+		static bool CanDropOnHierarchyRow(const VekaDragItem* _items, std::size_t _count, float, float, void* _user);
+		static void DropOnHierarchyRow(VekaContext*, const VekaDragItem* _items, std::size_t _count, float, float, void* _user);
+		static void DropOnHierarchyRoot(VekaContext*, const VekaDragItem* _items, std::size_t _count, float, float, void* _user);
 		VekaElement* BuildContentPanel();
 		void UpdateContent();
+		void ClearContentThumbnails();
+		static void RequestContentThumbnail(VekaContext*, float, float, float _width, float _height, void* _user);
 		static void EnterContentFolder(VekaContext*, void* _user);
 		static void ParentContentFolder(VekaContext*, void* _user);
 		static void RefreshContentFolder(VekaContext*, void* _user);
 		VekaElement* BindAssetDrop(VekaElement* _picture);
+		void PlaceContentAsset(VekaContext* _cx, const VekaDragItem* _items, std::size_t _count, FVector2 _position);
 		static void MoveAssetDrop(VekaContext*, const VekaDragItem* _items, std::size_t _count, float _x, float _y, void* _user);
 		static void TargetAssetDrop(VekaContext*, bool _targeted, void* _user);
 		static void DropAsset(VekaContext*, const VekaDragItem* _items, std::size_t _count, float _x, float _y, void* _user);
@@ -386,6 +447,22 @@ namespace Krampus
 		VekaState* bookmarkRenameOpen = nullptr;
 		VekaState* bookmarkRenameText = nullptr;
 		VekaState* droppedSceneOpen = nullptr;
+		VekaState* hierarchyFilter = nullptr;
+		VekaState* hierarchySelection = nullptr;
+		VekaState* hierarchyReveal = nullptr;
+		VekaState* hierarchyRenameOpen = nullptr;
+		VekaState* hierarchyRenameText = nullptr;
+		VekaState* hierarchyRenameFocus = nullptr;
+		std::vector<HierarchyClassAction> hierarchyClasses;
+		std::unique_ptr<HierarchyTree> hierarchyTree;
+		std::unique_ptr<HierarchyTree> previousHierarchyTree;
+		std::optional<HierarchyRow> renamingHierarchyRow;
+		std::string lastHierarchyFilter;
+		std::int64_t lastHierarchySelection = -1;
+		sf::FloatRect hierarchyBounds;
+		std::uint32_t hierarchyModifiers = 0;
+		bool hierarchyKeyboardFocus = false;
+		bool hierarchyRowTapped = false;
 		std::filesystem::path contentFolder = CONTENT_DIRECTORY;
 		std::vector<ContentEntry> contentEntries;
 		bool contentNeedsRefresh = true;

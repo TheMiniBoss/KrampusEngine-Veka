@@ -117,6 +117,12 @@ void EditorLayer::Setup(VekaContext* _context, void* _user)
 	_editor.bookmarkRenameOpen = veka_state_new_bool(_context, false);
 	_editor.bookmarkRenameText = veka_state_new_string(_context, "");
 	_editor.droppedSceneOpen = veka_state_new_bool(_context, false);
+	_editor.hierarchyFilter = veka_state_new_string(_context, "");
+	_editor.hierarchySelection = veka_state_new_int(_context, -1);
+	_editor.hierarchyReveal = veka_state_new_int(_context, -1);
+	_editor.hierarchyRenameOpen = veka_state_new_bool(_context, false);
+	_editor.hierarchyRenameText = veka_state_new_string(_context, "");
+	_editor.hierarchyRenameFocus = veka_state_new_int(_context, 0);
 }
 
 VekaElement* EditorLayer::Body(VekaContext*, void* _user)
@@ -137,6 +143,7 @@ VekaElement* EditorLayer::Body(VekaContext*, void* _user)
 		_parts.push_back(_editor.BuildStatusBar());
 	}
 	auto* _body = _editor.BuildBookmarkRename(veka_vstack(0.f, _parts.data(), _parts.size()));
+	_body = _editor.BuildHierarchyRename(_body);
 	_body = _editor.BuildDroppedSceneSheet(_body);
 	_body = veka_keyboard_shortcut(veka_on_key_press(_body, "escape", CancelAssetDrop, &_editor), "escape", 0);
 	return veka_color_scheme(_body, VEKA_COLOR_SCHEME_DARK);
@@ -229,7 +236,11 @@ VekaElement* EditorLayer::BuildDock()
 			{ "closable", veka_bool(_panel.menu != Menu::View || std::string_view(_panel.id) != "viewport") },
 		};
 		const std::string_view _id(_panel.id);
-		VekaElement* _content = _id == "viewport" ? BuildViewport() : _id == "content" ? BuildContentPanel() : veka_spacer();
+		VekaElement* _content;
+		if (_id == "viewport") _content = BuildViewport();
+		else if (_id == "content") _content = BuildContentPanel();
+		else if (_id == "hierarchy") _content = BuildHierarchyPanel();
+		else _content = veka_spacer();
 		_children[_i] = veka_plugin_view("dock.Panel", _params, std::size(_params), &_content, 1);
 	}
 	const VekaParam _params[]{

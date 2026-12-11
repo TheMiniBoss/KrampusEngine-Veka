@@ -83,6 +83,7 @@ void EditorLayer::ReleaseHost()
 	viewportImage = nullptr;
 	veka_texture_free(assetPreviewTexture.image);
 	assetPreviewTexture = {};
+	ClearContentThumbnails();
 	for (const auto& _entry : billboardTextures) veka_texture_free(_entry.second.image);
 	veka_host_free(host);
 	host = nullptr;
@@ -94,7 +95,6 @@ void EditorLayer::ReleaseHost()
 void EditorLayer::OnUpdate(const Float&)
 {
 	if (!host) return;
-	UpdateContent();
 	context.history.Update(context);
 	UpdateViewportSettings();
 	UpdateResolutionSettings();
@@ -170,6 +170,8 @@ Bool EditorLayer::OnEvent(const sf::Event& _event)
 		immersiveKeyHeld = false;
 		measureKeyHeld = false;
 		measureShift = false;
+		hierarchyModifiers = 0;
+		hierarchyKeyboardFocus = false;
 		CancelPan();
 		primaryGesture = false;
 		CancelViewportSelection();
@@ -183,6 +185,7 @@ Bool EditorLayer::OnEvent(const sf::Event& _event)
 	if (_pressed)
 	{
 		using Key = sf::Keyboard::Key;
+		if (HandleHierarchyShortcut(*_pressed)) return true;
 		if (_pressed->code == Key::Space) spaceHeld = true;
 		if (_pressed->code == Key::I) _repeatedModeKey = std::exchange(isolationKeyHeld, true);
 		if (_pressed->code == Key::F11) _repeatedModeKey = std::exchange(immersiveKeyHeld, true);
@@ -202,14 +205,19 @@ Bool EditorLayer::OnEvent(const sf::Event& _event)
 		if (_key->code == sf::Keyboard::Key::F11) immersiveKeyHeld = false;
 		if (_key->code == sf::Keyboard::Key::M) measureKeyHeld = false;
 	}
-	if (const auto* _button = _event.getIf<sf::Event::MouseButtonPressed>(); _button && _button->button == sf::Mouse::Button::Left)
-		panWithPrimary = spaceHeld && viewportSettings.panWithSpace && !(veka_host_wants(host) & VEKA_TAKEN_TEXT);
+	if (const auto* _button = _event.getIf<sf::Event::MouseButtonPressed>())
+	{
+		hierarchyKeyboardFocus = !immersiveViewport && hierarchyBounds.contains(sf::Vector2f(_button->position));
+		if (_button->button == sf::Mouse::Button::Left)
+			panWithPrimary = spaceHeld && viewportSettings.panWithSpace && !(veka_host_wants(host) & VEKA_TAKEN_TEXT);
+	}
 
 	auto _translated = VekaUI::TranslateEvent(_event);
 	if (!_translated) return false;
 	_translated->repeat = _repeatedModeKey;
 	if (_event.is<sf::Event::KeyPressed>() || _event.is<sf::Event::KeyReleased>())
 	{
+		hierarchyModifiers = _translated->modifiers;
 		const bool _alt = (_translated->modifiers & VEKA_MODIFIER_OPTION) != 0;
 		viewportChanged |= altHeld != _alt;
 		altHeld = _alt;
@@ -247,6 +255,8 @@ void EditorLayer::OnRender(Window& _window)
 	if (!host || !window.setActive(true) || !Resize(window.getSize())) return;
 	PROFILE_SCOPE("Editor");
 	const sf::Clock _viewportTime;
+	UpdateContent();
+	UpdateHierarchy();
 	CaptureViewport();
 	UpdateBillboardTextures();
 	UpdateAssetPreview();

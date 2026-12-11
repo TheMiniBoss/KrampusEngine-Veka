@@ -75,7 +75,13 @@ void EditorLayer::DropAsset(VekaContext* _cx, const VekaDragItem* _items, std::s
 {
 	auto& _editor = *static_cast<EditorLayer*>(_user);
 	_editor.ClearAssetPlacement();
-	if (_editor.context.playing || !_editor.context.cameraReady || !_editor.context.GetLevel()) return;
+	if (!_editor.context.cameraReady) return;
+	_editor.PlaceContentAsset(_cx, _items, _count, _editor.SnapViewportPoint({ _x, _y }, _editor.measureShift));
+}
+
+void EditorLayer::PlaceContentAsset(VekaContext* _cx, const VekaDragItem* _items, std::size_t _count, FVector2 _position)
+{
+	if (context.playing || !context.GetLevel()) return;
 	const auto _file = DroppedPath(_items, _count);
 	const auto* _kind = _file.empty() ? nullptr : ContentPath::KindOf(_file);
 	std::error_code _error;
@@ -83,20 +89,20 @@ void EditorLayer::DropAsset(VekaContext* _cx, const VekaDragItem* _items, std::s
 	const std::string_view _folder(_kind->folder);
 	if (_folder == "Scenes")
 	{
-		_editor.context.pendingScene = _file;
-		if (_editor.context.SceneDirty())
+		context.pendingScene = _file;
+		if (context.SceneDirty())
 		{
-			_editor.droppedSceneError.clear();
-			veka_state_set_bool(_cx, _editor.droppedSceneOpen, true);
+			droppedSceneError.clear();
+			veka_state_set_bool(_cx, droppedSceneOpen, true);
 		}
-		else _editor.OpenDroppedScene(_cx);
+		else OpenDroppedScene(_cx);
 		return;
 	}
 	if (_folder == "Textures" && !M_TEXTURE.GetSharedTexture(String(ContentPath::AssetNameOf(_file)))) return;
-	_editor.CloseMeasureTool();
-	_editor.CloseHudEditing();
-	SpawnAssetActor(_editor.context, _file, _editor.SnapViewportPoint({ _x, _y }, _editor.measureShift));
-	_editor.viewportChanged = true;
+	CloseMeasureTool();
+	CloseHudEditing();
+	SpawnAssetActor(context, _file, _position);
+	viewportChanged = true;
 }
 
 void EditorLayer::CancelAssetDrop(VekaContext* _cx, void* _user)
