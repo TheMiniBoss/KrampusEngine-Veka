@@ -1,4 +1,5 @@
 #include "EditorLayer.h"
+#include "ConsolePanel.h"
 #include "EditorContext.h"
 #include "InspectorPanel.h"
 
@@ -66,6 +67,7 @@ EditorLayer::EditorLayer(Engine* _engine) : engine(*_engine), window(_engine->Ge
 {
 	context.engine = _engine;
 	context.settings = &editorSettings;
+	console = std::make_unique<ConsolePanel>(editorSettings);
 	inspector = std::make_unique<InspectorPanel>(context);
 	panelActions.reserve(std::size(panels));
 	for (const Panel& _panel : panels) panelActions.push_back({ this, _panel.id });
@@ -125,6 +127,7 @@ void EditorLayer::Setup(VekaContext* _context, void* _user)
 	_editor.hierarchyRenameOpen = veka_state_new_bool(_context, false);
 	_editor.hierarchyRenameText = veka_state_new_string(_context, "");
 	_editor.hierarchyRenameFocus = veka_state_new_int(_context, 0);
+	_editor.console->Setup(_context);
 	_editor.inspector->Setup(_context);
 }
 
@@ -244,6 +247,7 @@ VekaElement* EditorLayer::BuildDock()
 		else if (_id == "content") _content = BuildContentPanel();
 		else if (_id == "hierarchy") _content = BuildHierarchyPanel();
 		else if (_id == "inspector") _content = inspector->Build();
+		else if (_id == "console") _content = console->Build();
 		else _content = veka_spacer();
 		_children[_i] = veka_plugin_view("dock.Panel", _params, std::size(_params), &_content, 1);
 	}

@@ -102,6 +102,18 @@ void InspectorPanel::SetChoices(Field& _field)
 		for (const auto& _name : _property.flagNames) _append({}, _name);
 		return;
 	}
+	const auto _appendCurrent = [&]
+	{
+		const auto& _value = std::get<std::string>(_field.value);
+		if (std::ranges::none_of(_field.choices, [&](const Choice& _choice) { return _choice.value == _value; }))
+			_append(_value, _value + " (unavailable)");
+	};
+	if (_field.choiceSource)
+	{
+		_field.choices = _field.choiceSource(_field.object);
+		_appendCurrent();
+		return;
+	}
 
 	const auto _assets = [&](const char* _folder, std::initializer_list<const char*> _extensions)
 	{
@@ -165,14 +177,24 @@ void InspectorPanel::SetChoices(Field& _field)
 	const char* _empty = _property.type == PropertyType::Asset && _property.flagNames.size() > 1
 		? _property.flagNames[1].c_str() : "(None)";
 	_field.choices.insert(_field.choices.begin(), { _empty, {} });
-	const auto& _value = std::get<std::string>(_field.value);
-	if (std::ranges::none_of(_field.choices, [&](const Choice& _choice) { return _choice.value == _value; }))
-		_append(_value, _value + " (unavailable)");
+	_appendCurrent();
 }
 
 void InspectorPanel::WriteState(const Field& _field)
 {
 	const auto& _slot = slots[_field.slot];
+	if (!_field.choices.empty() && _field.property.type != PropertyType::Enum)
+	{
+		const auto& _value = std::get<std::string>(_field.value);
+		const auto _choice = std::ranges::find(_field.choices, _value, &Choice::value);
+		veka_state_set_int(nullptr, _slot.integer, _choice == _field.choices.end() ? -1 : _choice - _field.choices.begin());
+		return;
+	}
+	if (_field.floatColorChannels)
+	{
+		veka_state_set_color(nullptr, _slot.color, ParseShaderColor(std::get<std::string>(_field.value)));
+		return;
+	}
 	switch (_field.property.type)
 	{
 	case PropertyType::Bool: veka_state_set_bool(nullptr, _slot.boolean, std::get<bool>(_field.value)); break;
@@ -200,19 +222,21 @@ void InspectorPanel::WriteState(const Field& _field)
 			veka_state_set_bool(nullptr, slots[_field.slot + 1 + _i].boolean, (_bits & (1u << _i)) != 0);
 		break;
 	}
-	default:
-		if (!_field.choices.empty())
-		{
-			const auto& _value = std::get<std::string>(_field.value);
-			const auto _choice = std::ranges::find(_field.choices, _value, &Choice::value);
-			veka_state_set_int(nullptr, _slot.integer, _choice == _field.choices.end() ? -1 : _choice - _field.choices.begin());
-		}
+	default: break;
 	}
 }
 
 PropertyValue InspectorPanel::ReadState(const Field& _field) const
 {
 	const auto& _slot = slots[_field.slot];
+	if (!_field.choices.empty() && _field.property.type != PropertyType::Enum)
+	{
+		const auto _index = veka_state_get_int(nullptr, _slot.integer);
+		if (_index >= 0 && static_cast<std::size_t>(_index) < _field.choices.size()) return _field.choices[_index].value;
+		return _field.value;
+	}
+	if (_field.floatColorChannels)
+		return ShaderColorText(veka_state_get_color(nullptr, _slot.color), _field.floatColorChannels);
 	const auto _float = [](VekaState* _state, float _before)
 	{
 		const double _value = veka_state_get_number(nullptr, _state);
@@ -256,13 +280,7 @@ PropertyValue InspectorPanel::ReadState(const Field& _field) const
 		}
 		return std::bit_cast<int>(_bits);
 	}
-	default:
-		if (!_field.choices.empty())
-		{
-			const auto _index = veka_state_get_int(nullptr, _slot.integer);
-			if (_index >= 0 && static_cast<std::size_t>(_index) < _field.choices.size()) return _field.choices[_index].value;
-		}
-		return _field.value;
+	default: return _field.value;
 	}
 }
 
@@ -286,7 +304,8 @@ bool InspectorPanel::ApplyField(Field& _field)
 {
 	const bool _submitted = std::exchange(_field.textCommit, false);
 	const auto _drop = std::exchange(_field.drop, std::nullopt);
-	if (!Editable(_field) || (_field.property.type == PropertyType::String && !_submitted)) return false;
+	if (!Editable(_field) || (_field.property.type == PropertyType::String && _field.choices.empty() && !_field.floatColorChannels && !_submitted))
+		return false;
 	const auto& _property = _field.property;
 	if (!_field.choices.empty() && _property.type != PropertyType::Enum)
 	{
@@ -299,6 +318,11 @@ bool InspectorPanel::ApplyField(Field& _field)
 	}
 	const auto _value = _drop ? PropertyValue(*_drop) : ReadState(_field);
 	if (SameValue(_value, _field.value)) return false;
+	if (_field.acceptValue && !_field.acceptValue(_field.object, _value))
+	{
+		WriteState(_field);
+		return false;
+	}
 	if (SameValue(_value, _property.get(_field.object))) return SyncField(_field);
 	if (_property.IsReference())
 	{
@@ -312,8 +336,9 @@ bool InspectorPanel::ApplyField(Field& _field)
 			return false;
 		}
 	}
+	const std::string& _key = _field.historyKey.empty() ? _property.name : _field.historyKey;
 	context.history.Record(context, "Edit " + _property.name,
-		std::format("inspector:{}:{}:{}", model->serial, static_cast<const void*>(_field.object), _property.name));
+		std::format("inspector:{}:{}:{}", model->serial, static_cast<const void*>(_field.object), _key));
 	_property.set(_field.object, _value);
 	_field.value = _property.get(_field.object);
 	if (!_field.choices.empty() && _property.type != PropertyType::Enum)
@@ -395,7 +420,30 @@ VekaElement* InspectorPanel::BuildField(Field& _field)
 	const bool _limited = std::isfinite(_property.min) && std::isfinite(_property.max) && _property.min < _property.max;
 	const VekaNumberFormat _number{ VEKA_NUMBER_STYLE_NUMBER, -1, _limited, _property.min, _property.max, 0.1 };
 	VekaElement* _control = nullptr;
-	switch (_property.type)
+	if (!_field.choices.empty())
+	{
+		std::vector<const char*> _choices;
+		for (const auto& _choice : _field.choices) _choices.push_back(_choice.title.c_str());
+		if (_property.type == PropertyType::Enum)
+			_control = veka_picker("", _slot.integer, _choices.data(), _choices.size(), VEKA_PICKER_STYLE_MENU);
+		else
+		{
+			const auto _index = veka_state_get_int(nullptr, _slot.integer);
+			const auto* _label = _index >= 0 && static_cast<std::size_t>(_index) < _choices.size() ? _choices[_index] : "Choose";
+			_control = BuildChoices(_slot, _label, "Search values", _choices, 0, _readOnly);
+		}
+	}
+	else if (_field.floatColorChannels || _property.type == PropertyType::Color)
+	{
+		const auto _range = _field.floatColorChannels ? VEKA_CHANNEL_RANGE_UNIT : VEKA_CHANNEL_RANGE_BYTE;
+		const bool _opacity = _field.floatColorChannels != 3;
+		VekaElement* _variants[]{
+			veka_frame(veka_color_picker_inline("", _slot.color, _opacity, _range), 306.f, -1.f),
+			veka_color_picker_range("", _slot.color, _opacity, _range),
+		};
+		_control = veka_view_that_fits(VEKA_SCROLL_HORIZONTAL, _variants, std::size(_variants));
+	}
+	else switch (_property.type)
 	{
 	case PropertyType::Bool:
 		_control = veka_toggle(_name, _slot.boolean);
@@ -423,15 +471,6 @@ VekaElement* InspectorPanel::BuildField(Field& _field)
 		_control = veka_hstack(5.f, _axes, std::size(_axes));
 		break;
 	}
-	case PropertyType::Color:
-	{
-		VekaElement* _variants[]{
-			veka_frame(veka_color_picker_inline("", _slot.color, true, VEKA_CHANNEL_RANGE_BYTE), 306.f, -1.f),
-			veka_color_picker_range("", _slot.color, true, VEKA_CHANNEL_RANGE_BYTE),
-		};
-		_control = veka_view_that_fits(VEKA_SCROLL_HORIZONTAL, _variants, std::size(_variants));
-		break;
-	}
 	case PropertyType::Flags:
 	{
 		std::vector<VekaElement*> _flags;
@@ -440,22 +479,7 @@ VekaElement* InspectorPanel::BuildField(Field& _field)
 		_control = VStack(_flags, 4.f);
 		break;
 	}
-	default:
-		if (!_field.choices.empty())
-		{
-			std::vector<const char*> _choices;
-			for (const auto& _choice : _field.choices) _choices.push_back(_choice.title.c_str());
-			if (_property.type == PropertyType::Enum)
-				_control = veka_picker("", _slot.integer, _choices.data(), _choices.size(), VEKA_PICKER_STYLE_MENU);
-			else
-			{
-				const auto _index = veka_state_get_int(nullptr, _slot.integer);
-				const auto* _label = _index >= 0 && static_cast<std::size_t>(_index) < _choices.size() ? _choices[_index] : "Choose";
-				_control = BuildChoices(_slot, _label, "Search values", _choices, 0, _readOnly);
-			}
-		}
-		else _control = Secondary("Editor pending");
-		break;
+	default: _control = Secondary("Editor pending"); break;
 	}
 	_control = veka_disabled(_control, _readOnly);
 	if (_property.type != PropertyType::Bool) _control = VStack({ veka_text(_name), _control }, 3.f);
@@ -471,6 +495,33 @@ VekaElement* InspectorPanel::BuildField(Field& _field)
 	return veka_id(veka_help(_control, _help.c_str()), static_cast<std::int64_t>(_field.slot));
 }
 
+VekaElement* InspectorPanel::BuildSection(Section& _section)
+{
+	std::vector<VekaElement*> _fields;
+	for (auto& _field : _section.fields)
+		if (_field.visible) _fields.push_back(BuildField(_field));
+	if (!_section.status.empty())
+	{
+		auto* _status = Secondary(_section.status.c_str());
+		if (!_section.statusHelp.empty()) _status = veka_help(_status, _section.statusHelp.c_str());
+		_fields.push_back(_status);
+	}
+	for (auto& _child : _section.sections)
+		if (!_child.hidden) _fields.push_back(BuildSection(_child));
+	for (auto& _action : _section.actions)
+		_fields.push_back(veka_help(veka_disabled(veka_button(_action.label.c_str(), QueueAction, &_action),
+			_action.disabled || context.playing), _action.help.c_str()));
+	if (_fields.empty()) _fields.push_back(Secondary("No properties to show."));
+	if (_section.component)
+	{
+		auto* _remove = veka_disabled(veka_button("Remove Component", RemoveComponent, &_section), context.playing);
+		_fields.push_back(veka_help(_remove, "Remove this component from the selected object."));
+	}
+	auto* _group = veka_disclosure_group(_section.name.c_str(), slots[_section.slot].boolean, VStack(_fields));
+	if (!_section.help.empty()) _group = veka_help(_group, _section.help.c_str());
+	return veka_id(_group, static_cast<std::int64_t>(_section.slot));
+}
+
 VekaElement* InspectorPanel::Build()
 {
 	if (!model || model->header.empty()) return veka_padding(Secondary("Select an actor or a HUD widget."), 10.f);
@@ -480,18 +531,8 @@ VekaElement* InspectorPanel::Build()
 	for (auto& _field : model->header) _view.push_back(BuildField(_field));
 	for (auto& _section : model->sections)
 	{
-		std::vector<VekaElement*> _fields;
-		for (auto& _field : _section.fields)
-			if (_field.visible) _fields.push_back(BuildField(_field));
-		if (_fields.empty()) _fields.push_back(Secondary("No properties to show."));
-		if (_section.component)
-		{
-			auto* _remove = veka_disabled(veka_button("Remove Component", RemoveComponent, &_section), context.playing);
-			_fields.push_back(veka_help(_remove, "Remove this component from the selected object."));
-		}
 		_view.push_back(veka_divider());
-		auto* _group = veka_disclosure_group(_section.name.c_str(), slots[_section.slot].boolean, VStack(_fields));
-		_view.push_back(veka_id(_group, static_cast<std::int64_t>(_section.slot)));
+		_view.push_back(BuildSection(_section));
 	}
 	if (!model->addClasses.empty())
 	{

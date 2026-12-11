@@ -1,8 +1,10 @@
 #include "EditorLayer.h"
+#include "ConsolePanel.h"
 #include "HostInput.h"
 #include "InspectorPanel.h"
 
 #include "Core/Engine.h"
+#include "Graphics/Shaders/ShaderLibrary.h"
 #include "Layers/ScreenSpace.h"
 #include "Managers/LevelManager.h"
 #include "Navigation/NavigationSystem.h"
@@ -56,6 +58,7 @@ void EditorLayer::OnAttach()
 	}
 	AttachWindowFrame();
 	engine.SetLevelPaused(true);
+	Logger::collectEntries = true;
 	LOG_MSG("Editor: Veka host started");
 }
 
@@ -76,6 +79,7 @@ void EditorLayer::OnDetach()
 void EditorLayer::ReleaseHost()
 {
 	if (!host) return;
+	Logger::collectEntries = false;
 	DetachWindowFrame();
 	// The launcher keeps the window and Veka DLL alive until this synchronous call finishes.
 	if (!window.setActive(true))
@@ -259,6 +263,8 @@ void EditorLayer::OnRender(Window& _window)
 	const sf::Clock _viewportTime;
 	UpdateContent();
 	UpdateHierarchy();
+	viewportChanged |= console->Update();
+	ShaderLibrary::CheckChanges();
 	viewportChanged |= inspector->Update();
 	CaptureViewport();
 	UpdateBillboardTextures();
