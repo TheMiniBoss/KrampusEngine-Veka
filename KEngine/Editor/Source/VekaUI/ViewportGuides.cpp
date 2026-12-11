@@ -112,6 +112,7 @@ void EditorLayer::DrawViewportGuides(VekaCanvasCtx* _canvas, float _width, float
 	_editor.DrawSelectionDistances(_canvas);
 	_editor.DrawGizmo(_canvas);
 	if (_editor.measureTool) _editor.DrawMeasurements(_canvas, _width, _height);
+	_editor.DrawAssetPreview(_canvas, _width, _height);
 	const auto _caption = [&](const std::string& _text, bool _topRight)
 	{
 		float _textWidth = 0.f, _textHeight = 0.f;

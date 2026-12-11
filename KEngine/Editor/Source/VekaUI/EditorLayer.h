@@ -79,6 +79,19 @@ namespace Krampus
 			VekaTexture* image = nullptr;
 		};
 
+		struct ContentEntry
+		{
+			EditorLayer* editor;
+			std::filesystem::path path;
+			bool folder;
+		};
+
+		struct AssetPlacement
+		{
+			std::filesystem::path file;
+			sf::Vector2f pointer;
+		};
+
 		struct ResolutionControls
 		{
 			VekaState* popover = nullptr;
@@ -223,6 +236,24 @@ namespace Krampus
 		VekaElement* BuildMenu();
 		VekaElement* BuildTitleBar();
 		VekaElement* BuildDock();
+		VekaElement* BuildContentPanel();
+		void UpdateContent();
+		static void EnterContentFolder(VekaContext*, void* _user);
+		static void ParentContentFolder(VekaContext*, void* _user);
+		static void RefreshContentFolder(VekaContext*, void* _user);
+		VekaElement* BindAssetDrop(VekaElement* _picture);
+		static void MoveAssetDrop(VekaContext*, const VekaDragItem* _items, std::size_t _count, float _x, float _y, void* _user);
+		static void TargetAssetDrop(VekaContext*, bool _targeted, void* _user);
+		static void DropAsset(VekaContext*, const VekaDragItem* _items, std::size_t _count, float _x, float _y, void* _user);
+		static void CancelAssetDrop(VekaContext*, void* _user);
+		void ClearAssetPlacement();
+		void UpdateAssetPreview();
+		void DrawAssetPreview(VekaCanvasCtx* _canvas, float _width, float _height) const;
+		VekaElement* BuildDroppedSceneSheet(VekaElement* _body);
+		void OpenDroppedScene(VekaContext* _cx);
+		static void SaveAndOpenDroppedScene(VekaContext* _cx, void* _user);
+		static void DiscardAndOpenDroppedScene(VekaContext* _cx, void* _user);
+		static void CancelDroppedScene(VekaContext* _cx, void* _user);
 		VekaElement* BuildStatusBar() const;
 		VekaElement* BuildViewport();
 		VekaElement* BuildViewportToolbar();
@@ -285,7 +316,7 @@ namespace Krampus
 		void DrawViewportSelection(VekaCanvasCtx* _canvas) const;
 		std::size_t DrawWorldOverlays(VekaCanvasCtx* _canvas, float _pointsPerUnit) const;
 		void DrawSelectionDistances(VekaCanvasCtx* _canvas) const;
-		VekaElement* BuildGizmoToolbar(bool _separateRow);
+		VekaElement* BuildGizmoToolbar(bool _overflow);
 		void DrawGizmo(VekaCanvasCtx* _canvas) const;
 		std::optional<GizmoGeometry> GetGizmo() const;
 		ITransformable* GizmoTarget() const;
@@ -354,6 +385,15 @@ namespace Krampus
 		VekaState* overlayFilter = nullptr;
 		VekaState* bookmarkRenameOpen = nullptr;
 		VekaState* bookmarkRenameText = nullptr;
+		VekaState* droppedSceneOpen = nullptr;
+		std::filesystem::path contentFolder = CONTENT_DIRECTORY;
+		std::vector<ContentEntry> contentEntries;
+		bool contentNeedsRefresh = true;
+		std::string contentError;
+		std::optional<AssetPlacement> assetPlacement;
+		std::filesystem::path assetPreviewFile;
+		BillboardTexture assetPreviewTexture;
+		std::string droppedSceneError;
 		std::array<BookmarkSlot, 9> bookmarkSlots{};
 		std::array<std::optional<CameraBookmark>, 9> bookmarks;
 		std::string bookmarkScene;

@@ -135,6 +135,7 @@ VekaElement* EditorLayer::BuildViewport()
 			_cameraActions.push_back(veka_help(veka_button("Reset Camera", ResetCamera, this), "Return the editor camera to its starting position and zoom."));
 			_cameraActions.push_back(veka_help(veka_button("Zoom 100%", ResetZoom, this), "Reset the editor zoom around the current center."));
 			_picture = veka_context_menu_on_release(veka_context_menu(_picture, _cameraActions.data(), _cameraActions.size()), true);
+			_picture = BindAssetDrop(_picture);
 		}
 		VekaElement* _contents[]{ _area, _picture };
 		_area = veka_zstack(_contents, std::size(_contents));
@@ -156,16 +157,31 @@ VekaElement* EditorLayer::BuildViewport()
 
 VekaElement* EditorLayer::BuildViewportToolbar()
 {
-	std::vector<VekaElement*> _gridItems;
-	for (const ViewportToggle& _toggle : viewportToggles)
-		if (_toggle.inGridMenu) _gridItems.push_back(veka_help(veka_toggle(_toggle.label, _toggle.state), _toggle.tooltip));
-	auto* _grid = veka_help(veka_menu("Grid", _gridItems.data(), _gridItems.size()), "Change the Viewport grid and pixel display.");
-	auto* _focus = veka_help(veka_button("Focus", FocusViewport, this), "Frame the selected actors, or the whole scene when no actor is selected.");
-	const bool _narrow = viewportArea.x > 0.f && viewportArea.x < 1140.f;
-	VekaElement* _cameraTools[]{ BuildZoomControls(), _grid, _focus, BuildResolutionControls(), BuildBookmarkMenu(), BuildOverlayControls(), BuildViewportModes(), veka_spacer() };
-	VekaElement* _groups[]{ BuildGizmoToolbar(_narrow), veka_hstack(4.f, _cameraTools, std::size(_cameraTools)) };
-	VekaElement* _toolbar = _narrow ? veka_vstack(4.f, _groups, std::size(_groups)) : veka_hstack(4.f, _groups, std::size(_groups));
-	return veka_disabled(veka_padding(_toolbar, 4.f), context.playing);
+	const auto _camera = [this](bool _overflow)
+	{
+		std::vector<VekaElement*> _gridItems;
+		for (const ViewportToggle& _toggle : viewportToggles)
+			if (_toggle.inGridMenu) _gridItems.push_back(veka_help(veka_toggle(_toggle.label, _toggle.state), _toggle.tooltip));
+		auto* _grid = veka_help(veka_menu("Grid", _gridItems.data(), _gridItems.size()), "Change the Viewport grid and pixel display.");
+		auto* _focus = veka_help(veka_button("Focus", FocusViewport, this), "Frame the selected actors, or the whole scene when no actor is selected.");
+		auto* _zoom = BuildZoomControls();
+		auto* _resolution = BuildResolutionControls();
+		auto* _show = BuildOverlayControls();
+		auto* _modes = BuildViewportModes();
+		if (_overflow)
+		{
+			_zoom = veka_overflow_priority(_zoom, VEKA_OVERFLOW_NEVER);
+			_resolution = veka_overflow_priority(_resolution, VEKA_OVERFLOW_NEVER);
+			_show = veka_overflow_priority(_show, VEKA_OVERFLOW_NEVER);
+			_modes = veka_overflow_priority(_modes, 10.f);
+		}
+		VekaElement* _items[]{ _zoom, _grid, _focus, _resolution, BuildBookmarkMenu(), _show, _modes };
+		return _overflow ? veka_overflow_stack(4.f, _items, std::size(_items)) : veka_hstack(4.f, _items, std::size(_items));
+	};
+	VekaElement* _full[]{ BuildGizmoToolbar(false), _camera(false) };
+	VekaElement* _compact[]{ BuildGizmoToolbar(true), _camera(true) };
+	VekaElement* _variants[]{ veka_hstack(6.f, _full, std::size(_full)), veka_vstack(4.f, _compact, std::size(_compact)) };
+	return veka_disabled(veka_padding(veka_view_that_fits(VEKA_SCROLL_HORIZONTAL, _variants, std::size(_variants)), 4.f), context.playing);
 }
 
 VekaElement* EditorLayer::BuildPlayControls()
@@ -192,6 +208,7 @@ void EditorLayer::TogglePlay(VekaContext* _context, void* _user)
 	veka_state_set_bool(_context, _editor.overlaysOpen, false);
 	CancelBookmarkRename(_context, &_editor);
 	_editor.CancelPan();
+	_editor.ClearAssetPlacement();
 	_editor.FinishGizmoDrag(true);
 	_editor.primaryGesture = false;
 	_editor.CancelViewportSelection();

@@ -81,6 +81,8 @@ void EditorLayer::ReleaseHost()
 		LOG_ERROR("Editor: cannot reactivate the SFML OpenGL context for Veka shutdown");
 	veka_texture_free(viewportImage);
 	viewportImage = nullptr;
+	veka_texture_free(assetPreviewTexture.image);
+	assetPreviewTexture = {};
 	for (const auto& _entry : billboardTextures) veka_texture_free(_entry.second.image);
 	veka_host_free(host);
 	host = nullptr;
@@ -92,6 +94,7 @@ void EditorLayer::ReleaseHost()
 void EditorLayer::OnUpdate(const Float&)
 {
 	if (!host) return;
+	UpdateContent();
 	context.history.Update(context);
 	UpdateViewportSettings();
 	UpdateResolutionSettings();
@@ -171,6 +174,7 @@ Bool EditorLayer::OnEvent(const sf::Event& _event)
 		primaryGesture = false;
 		CancelViewportSelection();
 		CancelMeasurement();
+		ClearAssetPlacement();
 		FinishGizmoDrag(true);
 		viewportPointer.reset();
 	}
@@ -210,7 +214,7 @@ Bool EditorLayer::OnEvent(const sf::Event& _event)
 		viewportChanged |= altHeld != _alt;
 		altHeld = _alt;
 		const bool _shift = (_translated->modifiers & VEKA_MODIFIER_SHIFT) != 0;
-		viewportChanged |= measureTool && measureShift != _shift;
+		viewportChanged |= (measureTool || assetPlacement.has_value()) && measureShift != _shift;
 		measureShift = _shift;
 	}
 	if (selectionBox && selectionBox->modifiers != _translated->modifiers
@@ -245,6 +249,7 @@ void EditorLayer::OnRender(Window& _window)
 	const sf::Clock _viewportTime;
 	CaptureViewport();
 	UpdateBillboardTextures();
+	UpdateAssetPreview();
 	if (viewportChanged)
 	{
 		veka_host_refresh(host);
