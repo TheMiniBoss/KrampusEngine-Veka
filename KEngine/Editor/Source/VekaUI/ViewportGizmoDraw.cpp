@@ -1,6 +1,6 @@
 #include "EditorLayer.h"
 
-#include "Actors/Actor.h"
+#include "Utilities/System/Transformable.h"
 
 using namespace Krampus;
 
@@ -35,7 +35,8 @@ namespace
 void EditorLayer::DrawGizmo(VekaCanvasCtx* _canvas) const
 {
 	const auto _shape = GetGizmo();
-	if (!_shape || !context.selected) return;
+	const auto* _target = GizmoTarget();
+	if (!_shape || !_target) return;
 	const GizmoGeometry& _geometry = *_shape;
 	const sf::Vector2f _origin = _geometry.origin;
 	const bool _pointing = viewportPointer && !panButton && !selectionBox && !(spaceHeld && viewportSettings.panWithSpace);
@@ -67,17 +68,24 @@ void EditorLayer::DrawGizmo(VekaCanvasCtx* _canvas) const
 		const Path _ring(veka_path_circle(_origin.x, _origin.y, _geometry.ringRadius), veka_path_free);
 		Stroke(_canvas, _ring.get(), { 0.f, 0.f, 0.f, _color.a * 0.47f }, 5.f);
 		Stroke(_canvas, _ring.get(), _color, _hot == GizmoHandle::Ring ? 3.f : 2.f);
-		const float _heading = context.selected->GetRotation().ToRadians();
-		const sf::Vector2f _tick = _origin + sf::Vector2f(std::cos(_heading), std::sin(_heading)) * _geometry.ringRadius;
+		const auto _direction = [&](float _angle)
+		{
+			const sf::Vector2f _unit{ std::cos(_angle), std::sin(_angle) };
+			if (!context.selectedWidget) return _unit;
+			const auto _projected = HudScreenPoint(_geometry.pivot + FVector2(_unit)) - _origin;
+			return _projected.lengthSquared() > 0.f ? _projected.normalized() : _unit;
+		};
+		const sf::Vector2f _tick = _origin + _direction(_target->GetRotation().ToRadians()) * _geometry.ringRadius;
 		const Path _mark(veka_path_circle(_tick.x, _tick.y, 4.f), veka_path_free);
 		veka_canvas_fill(_canvas, _mark.get(), _color, VEKA_FILL_RULE_NON_ZERO);
 		if (gizmoDrag && _hot == GizmoHandle::Ring)
 		{
 			const Path _sector(veka_path_new(), veka_path_free);
 			veka_path_move_to(_sector.get(), _origin.x, _origin.y);
-			const Angle _start(gizmoDrag->lastAngle - gizmoDrag->angle);
-			veka_path_arc(_sector.get(), _origin.x, _origin.y, _geometry.ringRadius, _start.ToDegrees(),
-				_start.ToDegrees() + (context.selected->GetRotation() - gizmoDrag->leader.rotation).ToDegrees());
+			const auto _from = _direction(gizmoDrag->lastAngle - gizmoDrag->angle);
+			const float _begin = _from.angle().asDegrees();
+			const float _sweep = (_target->GetRotation() - gizmoDrag->leader.rotation).ToDegrees();
+			veka_path_arc(_sector.get(), _origin.x, _origin.y, _geometry.ringRadius, _begin, _begin + _sweep);
 			veka_path_close(_sector.get());
 			veka_canvas_fill(_canvas, _sector.get(), { _gold.r, _gold.g, _gold.b, 0.30f }, VEKA_FILL_RULE_NON_ZERO);
 			Segment(_canvas, _origin, gizmoDrag->pointer, _gold, 1.5f);
@@ -142,7 +150,7 @@ void EditorLayer::DrawGizmo(VekaCanvasCtx* _canvas) const
 	}
 	else if (_hot != GizmoHandle::None && _pointing)
 	{
-		const char* _help[]{ "", "Move on X", "Move on Y", "Move freely (Alt: duplicate)", "Rotate", "Scale X", "Scale Y", "Scale both" };
+		const char* _help[]{ "", "Move on X", "Move on Y", context.selectedWidget ? "Move freely" : "Move freely (Alt: duplicate)", "Rotate", "Scale X", "Scale Y", "Scale both" };
 		Label(_canvas, *viewportPointer + sf::Vector2f{ 16.f, 14.f }, _help[static_cast<std::size_t>(_hot)]);
 	}
 }

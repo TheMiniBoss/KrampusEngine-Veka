@@ -241,6 +241,16 @@ void EditorLayer::SelectInViewport(VekaContext* _cx, const VekaDragValue* _drag,
 	}
 	if (_editor.panButton != 0) return;
 	const sf::Vector2f _point{ _drag->x, _drag->y };
+	if (_editor.measureTool)
+	{
+		if (!_editor.primaryGesture && _drag->translation_x == 0.f && _drag->translation_y == 0.f)
+		{
+			_editor.primaryGesture = true;
+			_editor.BeginMeasurement(_point, _drag->modifiers);
+		}
+		else _editor.MoveMeasurement(_point, _drag->modifiers);
+		return;
+	}
 	if (_editor.gizmoDrag)
 	{
 		_editor.UpdateGizmoDrag(*_drag);
@@ -261,6 +271,13 @@ void EditorLayer::SelectInViewport(VekaContext* _cx, const VekaDragValue* _drag,
 	_editor.primaryGesture = true;
 	if (_editor.BeginGizmoDrag(*_drag)) return;
 	auto& _context = _editor.context;
+	if (_editor.hudEditing)
+	{
+		_context.Select(nullptr);
+		_context.selectedWidget = _editor.HudWidgetAt(_point);
+		_editor.viewportChanged = true;
+		return;
+	}
 	const auto _order = _editor.ActorsUnder(_point, false);
 	if (_order.empty())
 	{
@@ -286,6 +303,11 @@ void EditorLayer::EndViewportSelection(VekaContext* _cx, const VekaDragValue* _d
 	auto& _editor = *static_cast<EditorLayer*>(_user);
 	EndPan(_cx, _drag, _user);
 	_editor.primaryGesture = false;
+	if (_editor.measureTool)
+	{
+		_editor.FinishMeasurement({ _drag->x, _drag->y }, _drag->modifiers);
+		return;
+	}
 	if (_editor.gizmoDrag)
 	{
 		_editor.UpdateGizmoDrag(*_drag);
@@ -318,6 +340,12 @@ void EditorLayer::CancelViewportSelection()
 void EditorLayer::OpenViewportContext(VekaContext*, float _x, float _y, void* _user)
 {
 	auto& _editor = *static_cast<EditorLayer*>(_user);
+	if (_editor.measureTool)
+	{
+		_editor.RemoveMeasurement({ _x, _y });
+		return;
+	}
+	if (_editor.hudEditing) return;
 	_editor.CancelViewportSelection();
 	_editor.contextActor.reset();
 	const auto _order = _editor.ActorsUnder({ _x, _y }, false);
@@ -394,10 +422,16 @@ void EditorLayer::UpdateViewportSelection()
 {
 	const std::size_t _previousCount = context.selection.size();
 	context.SyncSelection();
+	if (hudEditing && context.selected) context.Select(nullptr);
 	if (_previousCount != context.selection.size()) viewportChanged = true;
+	if (context.selectedWidget && !SelectedHudWidget())
+	{
+		context.selectedWidget = nullptr;
+		viewportChanged = true;
+	}
 
 	Actor* _hovered = nullptr;
-	if (!context.playing && viewportPointer && !selectionBox && !gizmoDrag && panButton == 0 && !spaceHeld)
+	if (!context.playing && !measureTool && !hudEditing && viewportPointer && !selectionBox && !gizmoDrag && panButton == 0 && !spaceHeld)
 	{
 		const auto _under = ActorsUnder(*viewportPointer, false);
 		if (!_under.empty()) _hovered = _under.front();

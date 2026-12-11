@@ -18,6 +18,8 @@ namespace Krampus
 {
 	class CameraComponent;
 	class Engine;
+	class ITransformable;
+	class Widget;
 
 	class EditorLayer final : public Layer
 	{
@@ -56,6 +58,19 @@ namespace Krampus
 			sf::Vector2f start;
 			sf::Vector2f end;
 			std::uint32_t modifiers;
+		};
+
+		struct Measurement
+		{
+			FVector2 start;
+			FVector2 end;
+		};
+
+		struct MeasurementDrag
+		{
+			Measurement line;
+			std::optional<std::size_t> index;
+			bool movesStart = false;
 		};
 
 		struct BillboardTexture
@@ -110,6 +125,7 @@ namespace Krampus
 			float arrowLength;
 			float ringRadius;
 			float scaleReach;
+			float axisAngle;
 			bool move;
 			bool rotate;
 			bool scale;
@@ -144,6 +160,7 @@ namespace Krampus
 			int pivotMode;
 			sf::FloatRect bounds;
 			std::vector<std::pair<Actor*, Transform>> actors;
+			Widget* widget = nullptr;
 			std::vector<std::uint64_t> previousSelection;
 			std::optional<std::uint64_t> previousLeader;
 			float lastAngle = 0.f;
@@ -198,6 +215,9 @@ namespace Krampus
 		static void PreviousBookmark(VekaContext*, void* _user);
 		static void ToggleIsolation(VekaContext*, void* _user);
 		static void ToggleImmersiveViewport(VekaContext*, void* _user);
+		static void ToggleMeasureTool(VekaContext*, void* _user);
+		static void ToggleHudEditing(VekaContext*, void* _user);
+		static void EscapeViewportMode(VekaContext*, void* _user);
 		static void DrawViewportGuides(VekaCanvasCtx* _canvas, float _width, float _height, void* _user);
 
 		VekaElement* BuildMenu();
@@ -209,6 +229,8 @@ namespace Krampus
 		VekaElement* BuildViewportModes();
 		VekaElement* BuildIsolationBar();
 		VekaElement* BuildImmersiveBar();
+		VekaElement* BuildMeasureBar();
+		VekaElement* BuildHudEditingBar();
 		VekaElement* BuildOverlayControls();
 		VekaElement* BuildZoomControls();
 		VekaElement* BuildResolutionControls();
@@ -240,6 +262,22 @@ namespace Krampus
 		void ClearIsolation();
 		bool ImmersiveShortcutAvailable() const;
 		bool HandleImmersiveShortcut(const sf::Event::KeyPressed& _key);
+		void UpdateMeasureScene();
+		void CloseMeasureTool();
+		void CancelMeasurement();
+		void BeginMeasurement(sf::Vector2f _pointer, std::uint32_t _modifiers);
+		void MoveMeasurement(sf::Vector2f _pointer, std::uint32_t _modifiers);
+		void FinishMeasurement(sf::Vector2f _pointer, std::uint32_t _modifiers);
+		void RemoveMeasurement(sf::Vector2f _pointer);
+		FVector2 SnapViewportPoint(sf::Vector2f _pointer, bool _shift) const;
+		void DrawMeasurements(VekaCanvasCtx* _canvas, float _width, float _height) const;
+		void CloseHudEditing();
+		Widget* SelectedHudWidget() const;
+		Widget* HudWidgetAt(sf::Vector2f _pointer) const;
+		sf::FloatRect HudViewport() const;
+		FVector2 HudWorldPoint(sf::Vector2f _pointer) const;
+		sf::Vector2f HudScreenPoint(FVector2 _point) const;
+		void DrawHudSelection(VekaCanvasCtx* _canvas) const;
 		void CancelViewportSelection();
 		void FrameActors(bool _selectedOnly);
 		void UpdateBillboardTextures();
@@ -250,6 +288,7 @@ namespace Krampus
 		VekaElement* BuildGizmoToolbar(bool _separateRow);
 		void DrawGizmo(VekaCanvasCtx* _canvas) const;
 		std::optional<GizmoGeometry> GetGizmo() const;
+		ITransformable* GizmoTarget() const;
 		GizmoHandle HitGizmo(const GizmoGeometry& _geometry, sf::Vector2f _pointer) const;
 		bool BeginGizmoDrag(const VekaDragValue& _value);
 		void UpdateGizmoDrag(const VekaDragValue& _value);
@@ -305,6 +344,7 @@ namespace Krampus
 		VekaState* gizmoLocal = nullptr;
 		VekaState* gizmoPivot = nullptr;
 		VekaState* gizmoGridSnap = nullptr;
+		VekaState* gizmoObjectSnap = nullptr;
 		VekaState* gizmoRotationSnap = nullptr;
 		VekaState* gizmoScaleSnap = nullptr;
 		ResolutionControls resolutionControls;
@@ -333,6 +373,13 @@ namespace Krampus
 		bool immersiveViewport = false;
 		bool isolationKeyHeld = false;
 		bool immersiveKeyHeld = false;
+		bool measureKeyHeld = false;
+		bool measureTool = false;
+		bool hudEditing = false;
+		bool measureShift = false;
+		std::filesystem::path measureScene;
+		std::vector<Measurement> measurements;
+		std::optional<MeasurementDrag> measurementDrag;
 		GizmoMode gizmoMode = GizmoMode::All;
 		std::optional<GizmoDrag> gizmoDrag;
 		Actor* hoveredActor = nullptr;

@@ -107,9 +107,11 @@ void EditorLayer::DrawViewportGuides(VekaCanvasCtx* _canvas, float _width, float
 	_editor.DrawResolutionFrame(_canvas, _width, _height);
 	const auto _visible = _editor.DrawWorldOverlays(_canvas, static_cast<float>(_perUnit));
 	_editor.DrawViewportSelection(_canvas);
+	_editor.DrawHudSelection(_canvas);
 	_editor.DrawBillboards(_canvas);
 	_editor.DrawSelectionDistances(_canvas);
 	_editor.DrawGizmo(_canvas);
+	if (_editor.measureTool) _editor.DrawMeasurements(_canvas, _width, _height);
 	const auto _caption = [&](const std::string& _text, bool _topRight)
 	{
 		float _textWidth = 0.f, _textHeight = 0.f;
@@ -125,7 +127,7 @@ void EditorLayer::DrawViewportGuides(VekaCanvasCtx* _canvas, float _width, float
 	if (_settings.showStats)
 		_caption(std::format("{} fps   Viewport {:.2f} ms   {} visible   {} selected",
 			_editor.fps, _editor.viewportMilliseconds, _visible, _context.selection.size()), true);
-	if (_settings.showHints)
+	if (_settings.showHints && !_editor.measureTool && !_editor.hudEditing)
 	{
 		std::string _coordinates;
 		if (_editor.viewportPointer && sf::FloatRect({ 0.f, 0.f }, { _width, _height }).contains(*_editor.viewportPointer))

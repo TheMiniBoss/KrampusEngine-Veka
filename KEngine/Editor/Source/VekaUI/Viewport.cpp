@@ -148,6 +148,8 @@ VekaElement* EditorLayer::BuildViewport()
 	_area = veka_background(_area, { 0.06f, 0.06f, 0.07f, 1.f });
 	std::vector<VekaElement*> _parts{ BuildViewportToolbar() };
 	if (!context.playing && !isolationRoots.empty()) _parts.push_back(BuildIsolationBar());
+	if (measureTool) _parts.push_back(BuildMeasureBar());
+	if (hudEditing) _parts.push_back(BuildHudEditingBar());
 	_parts.push_back(_area);
 	return veka_vstack(0.f, _parts.data(), _parts.size());
 }
@@ -202,6 +204,8 @@ void EditorLayer::TogglePlay(VekaContext* _context, void* _user)
 		else
 		{
 			Play(_editor.context);
+			_editor.CloseMeasureTool();
+			_editor.CloseHudEditing();
 			if (!_editor.isolationRoots.empty()) _editor.ApplyIsolation();
 		}
 	}

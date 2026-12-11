@@ -100,6 +100,7 @@ void EditorLayer::OnUpdate(const Float&)
 	RefreshStatus();
 	UpdateBookmarks();
 	UpdateIsolation();
+	UpdateMeasureScene();
 	UpdateViewportSelection();
 }
 
@@ -164,9 +165,12 @@ Bool EditorLayer::OnEvent(const sf::Event& _event)
 		altHeld = false;
 		isolationKeyHeld = false;
 		immersiveKeyHeld = false;
+		measureKeyHeld = false;
+		measureShift = false;
 		CancelPan();
 		primaryGesture = false;
 		CancelViewportSelection();
+		CancelMeasurement();
 		FinishGizmoDrag(true);
 		viewportPointer.reset();
 	}
@@ -178,10 +182,12 @@ Bool EditorLayer::OnEvent(const sf::Event& _event)
 		if (_pressed->code == Key::Space) spaceHeld = true;
 		if (_pressed->code == Key::I) _repeatedModeKey = std::exchange(isolationKeyHeld, true);
 		if (_pressed->code == Key::F11) _repeatedModeKey = std::exchange(immersiveKeyHeld, true);
-		if (_pressed->code == Key::Escape && (gizmoDrag || selectionBox))
+		if (_pressed->code == Key::M) _repeatedModeKey = std::exchange(measureKeyHeld, true);
+		if (_pressed->code == Key::Escape && (gizmoDrag || selectionBox || measurementDrag))
 		{
 			FinishGizmoDrag(true);
 			CancelViewportSelection();
+			CancelMeasurement();
 			return true;
 		}
 	}
@@ -190,6 +196,7 @@ Bool EditorLayer::OnEvent(const sf::Event& _event)
 		if (_key->code == sf::Keyboard::Key::Space) spaceHeld = false;
 		if (_key->code == sf::Keyboard::Key::I) isolationKeyHeld = false;
 		if (_key->code == sf::Keyboard::Key::F11) immersiveKeyHeld = false;
+		if (_key->code == sf::Keyboard::Key::M) measureKeyHeld = false;
 	}
 	if (const auto* _button = _event.getIf<sf::Event::MouseButtonPressed>(); _button && _button->button == sf::Mouse::Button::Left)
 		panWithPrimary = spaceHeld && viewportSettings.panWithSpace && !(veka_host_wants(host) & VEKA_TAKEN_TEXT);
@@ -202,6 +209,9 @@ Bool EditorLayer::OnEvent(const sf::Event& _event)
 		const bool _alt = (_translated->modifiers & VEKA_MODIFIER_OPTION) != 0;
 		viewportChanged |= altHeld != _alt;
 		altHeld = _alt;
+		const bool _shift = (_translated->modifiers & VEKA_MODIFIER_SHIFT) != 0;
+		viewportChanged |= measureTool && measureShift != _shift;
+		measureShift = _shift;
 	}
 	if (selectionBox && selectionBox->modifiers != _translated->modifiers
 		&& (_translated->kind == VEKA_HOST_EVENT_KIND_MODIFIERS || _translated->kind == VEKA_HOST_EVENT_KIND_KEY_DOWN

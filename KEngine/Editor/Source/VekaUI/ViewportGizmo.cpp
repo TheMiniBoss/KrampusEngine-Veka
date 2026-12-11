@@ -3,6 +3,7 @@
 #include "Actors/Actor.h"
 #include "Managers/LevelManager.h"
 #include "Scene/Scene.h"
+#include "UI/Widgets/Widget.h"
 
 #include <format>
 #include <numbers>
@@ -13,9 +14,9 @@ namespace
 {
 	constexpr float pi = std::numbers::pi_v<float>;
 
-	Transform TransformOf(const Actor& _actor)
+	Transform TransformOf(const ITransformable& _object)
 	{
-		return { _actor.GetPosition(), _actor.GetRotation(), _actor.GetScale() };
+		return { _object.GetPosition(), _object.GetRotation(), _object.GetScale() };
 	}
 
 	float SegmentDistance(sf::Vector2f _point, sf::Vector2f _a, sf::Vector2f _b)
@@ -31,19 +32,26 @@ namespace
 	}
 }
 
+ITransformable* EditorLayer::GizmoTarget() const
+{
+	if (hudEditing || context.selectedWidget) return SelectedHudWidget();
+	return context.selected;
+}
+
 VekaElement* EditorLayer::BuildGizmoToolbar(bool _separateRow)
 {
 	const char* _tools[]{ "All", "Move", "Rotate", "Scale", "Select" };
 	const char* _pivots[]{ "Active actor", "Selection center", "Each actor" };
 	VekaElement* _snapItems[]{
 		veka_help(veka_toggle("Position", gizmoGridSnap), "Snap moves to the grid. Shift temporarily inverts snapping."),
+		veka_help(veka_toggle("Objects", gizmoObjectSnap), "Snap to actor bounds or pivots while moving actors or placing measurement points."),
 		veka_help(veka_toggle("Rotation", gizmoRotationSnap), "Snap the rotation to the configured angle step. Shift temporarily inverts snapping."),
 		veka_help(veka_toggle("Scale", gizmoScaleSnap), "Snap the scale to the configured scale step. Shift temporarily inverts snapping."),
 	};
 	VekaElement* _items[]{
 		veka_help(veka_picker("Tool", gizmoTool, _tools, std::size(_tools), VEKA_PICKER_STYLE_MENU),
 			"Choose the visible gizmo handles. Select hides the handles for uninterrupted selection."),
-		veka_help(veka_toggle("Local", gizmoLocal), "Turn the gizmo axes with the active actor, or use the world axes."),
+		veka_help(veka_toggle("Local", gizmoLocal), "Turn the gizmo axes with the active actor or HUD widget."),
 		veka_help(veka_picker("Pivot", gizmoPivot, _pivots, std::size(_pivots), VEKA_PICKER_STYLE_MENU),
 			"Choose the pivot for rotation or scaling when several actors are selected."),
 		veka_help(veka_menu("Snap", _snapItems, std::size(_snapItems)), "Choose which gizmo transformations snap to their configured step."),
@@ -60,15 +68,17 @@ void EditorLayer::UpdateGizmoMode()
 	const bool _local = veka_state_get_bool(nullptr, gizmoLocal);
 	const int _pivot = static_cast<int>(std::clamp<std::int64_t>(veka_state_get_int(nullptr, gizmoPivot), 0, 2));
 	const bool _grid = veka_state_get_bool(nullptr, gizmoGridSnap);
+	const bool _objects = veka_state_get_bool(nullptr, gizmoObjectSnap);
 	const bool _rotation = veka_state_get_bool(nullptr, gizmoRotationSnap);
 	const bool _scale = veka_state_get_bool(nullptr, gizmoScaleSnap);
 	if (gizmoMode != _mode) viewportChanged = true;
 	gizmoMode = _mode;
 	if (_local == viewportSettings.localSpace && _pivot == viewportSettings.pivotMode && _grid == editorSettings.snapToGrid
-		&& _rotation == viewportSettings.snapRotation && _scale == viewportSettings.snapScale) return;
+		&& _objects == viewportSettings.objectSnap && _rotation == viewportSettings.snapRotation && _scale == viewportSettings.snapScale) return;
 	viewportSettings.localSpace = _local;
 	viewportSettings.pivotMode = _pivot;
 	editorSettings.snapToGrid = _grid;
+	viewportSettings.objectSnap = _objects;
 	viewportSettings.snapRotation = _rotation;
 	viewportSettings.snapScale = _scale;
 	EngineSettings::SaveSections(EditorSettings::GetPath(), { &editorSettings, &viewportSettings });
@@ -77,13 +87,14 @@ void EditorLayer::UpdateGizmoMode()
 
 std::optional<EditorLayer::GizmoGeometry> EditorLayer::GetGizmo() const
 {
+	const auto* _target = GizmoTarget();
 	if (gizmoDrag)
 	{
 		GizmoGeometry _geometry = gizmoDrag->geometry;
-		if (context.selected && gizmoDrag->handle <= GizmoHandle::MoveFree)
+		if (_target && gizmoDrag->handle <= GizmoHandle::MoveFree)
 		{
-			_geometry.pivot += context.selected->GetPosition() - gizmoDrag->leader.position;
-			const sf::Vector2f _now = ViewportScreenPoint(_geometry.pivot);
+			_geometry.pivot += _target->GetPosition() - gizmoDrag->leader.position;
+			const sf::Vector2f _now = gizmoDrag->widget ? HudScreenPoint(_geometry.pivot) : ViewportScreenPoint(_geometry.pivot);
 			const sf::Vector2f _offset = _now - _geometry.origin;
 			_geometry.origin = _now;
 			_geometry.scaleX += _offset;
@@ -92,22 +103,33 @@ std::optional<EditorLayer::GizmoGeometry> EditorLayer::GetGizmo() const
 		}
 		return _geometry;
 	}
-	if (context.playing || !editorSettings.showGizmo || gizmoMode == GizmoMode::Select || !context.selected
-		|| context.selected->IsHiddenInEditor() || pictureBounds.size.x < 1.f || pictureBounds.size.y < 1.f) return std::nullopt;
+	if (context.playing || !editorSettings.showGizmo || gizmoMode == GizmoMode::Select || !_target
+		|| (context.selected && context.selected->IsHiddenInEditor()) || pictureBounds.size.x < 1.f || pictureBounds.size.y < 1.f) return std::nullopt;
 
-	FVector2 _pivot = context.selected->GetPosition();
-	if (viewportSettings.pivotMode == 1 && context.selection.size() > 1)
+	const bool _hud = context.selectedWidget != nullptr;
+	if (_hud && HudViewport().size.x * HudViewport().size.y <= 0.f) return std::nullopt;
+	FVector2 _pivot = _target->GetPosition();
+	if (!_hud && viewportSettings.pivotMode == 1 && context.selection.size() > 1)
 		if (const auto _bounds = ActorBounds(context.SelectedRoots())) _pivot = FVector2(_bounds->getCenter());
-	const sf::Vector2f _origin = ViewportScreenPoint(_pivot);
+	const sf::Vector2f _origin = _hud ? HudScreenPoint(_pivot) : ViewportScreenPoint(_pivot);
 	if (!sf::FloatRect({}, pictureBounds.size).contains(_origin)) return std::nullopt;
-	const float _angle = viewportSettings.localSpace ? context.selected->GetRotation().ToRadians() : 0.f;
-	const sf::Vector2f _x{ std::cos(_angle), std::sin(_angle) };
-	const sf::Vector2f _y{ -_x.y, _x.x };
+	const float _angle = viewportSettings.localSpace ? _target->GetRotation().ToRadians() : 0.f;
+	sf::Vector2f _x{ std::cos(_angle), std::sin(_angle) };
+	sf::Vector2f _y{ -_x.y, _x.x };
+	if (_hud)
+	{
+		if (!HudViewport().contains(_origin)) return std::nullopt;
+		_x = HudScreenPoint(_pivot + FVector2(_x)) - _origin;
+		_y = HudScreenPoint(_pivot + FVector2(_y)) - _origin;
+		if (_x.lengthSquared() == 0.f || _y.lengthSquared() == 0.f) return std::nullopt;
+		_x = _x.normalized();
+		_y = _y.normalized();
+	}
 	const float _arrow = std::max(editorSettings.gizmoSize, 12.f);
 	const float _ring = gizmoMode == GizmoMode::Rotate ? _arrow : _arrow * 0.82f;
 	const float _scale = gizmoMode == GizmoMode::Scale ? _arrow : _arrow * 0.5f;
 	return GizmoGeometry{ _pivot, _origin, _x, _y, _origin + _x * _scale, _origin + _y * _scale,
-		gizmoMode == GizmoMode::Scale ? _origin : _origin + (_x + _y) * (_arrow * 0.3f), _arrow, _ring, _scale,
+		gizmoMode == GizmoMode::Scale ? _origin : _origin + (_x + _y) * (_arrow * 0.3f), _arrow, _ring, _scale, _angle,
 		gizmoMode == GizmoMode::All || gizmoMode == GizmoMode::Move,
 		gizmoMode == GizmoMode::All || gizmoMode == GizmoMode::Rotate,
 		gizmoMode == GizmoMode::All || gizmoMode == GizmoMode::Scale };
@@ -135,6 +157,7 @@ std::uint32_t EditorLayer::GizmoCursor(float _x, float _y, void* _user)
 {
 	const auto& _editor = *static_cast<EditorLayer*>(_user);
 	if (_editor.selectionBox || _editor.panButton || (_editor.spaceHeld && _editor.viewportSettings.panWithSpace)) return VEKA_CURSOR_DEFAULT;
+	if (_editor.measureTool) return VEKA_CURSOR_POINTING_HAND;
 	const auto _geometry = _editor.GetGizmo();
 	if (!_geometry) return VEKA_CURSOR_DEFAULT;
 	const GizmoHandle _handle = _editor.gizmoDrag ? _editor.gizmoDrag->handle : _editor.HitGizmo(*_geometry, { _x, _y });
@@ -150,7 +173,8 @@ std::uint32_t EditorLayer::GizmoCursor(float _x, float _y, void* _user)
 
 bool EditorLayer::CanOpenViewportContext(float, float, void* _user)
 {
-	return !static_cast<const EditorLayer*>(_user)->gizmoDrag;
+	const auto& _editor = *static_cast<const EditorLayer*>(_user);
+	return !_editor.gizmoDrag && !_editor.measureTool && !_editor.hudEditing;
 }
 
 bool EditorLayer::BeginGizmoDrag(const VekaDragValue& _value)
@@ -163,18 +187,21 @@ bool EditorLayer::BeginGizmoDrag(const VekaDragValue& _value)
 	Level* _level = context.GetLevel();
 	if (!_level || !Cast<SceneLevel>(_level)) return true;
 	std::vector<Actor*> _roots = context.SelectedRoots();
-	if (_roots.empty()) return true;
+	Widget* _widget = SelectedHudWidget();
+	if (_roots.empty() && !_widget) return true;
 	GizmoDrag _drag{};
+	_drag.widget = _widget;
 	_drag.handle = _handle;
 	_drag.geometry = *_geometry;
 	_drag.pointer = _drag.start = _pointer;
-	_drag.startWorld = ViewportWorldPoint(_pointer);
+	_drag.startWorld = _widget ? HudWorldPoint(_pointer) : ViewportWorldPoint(_pointer);
 	_drag.serial = engine.GetLevelManager()->GetLevelSerial();
 	_drag.pivotMode = _roots.size() > 1 ? viewportSettings.pivotMode : 0;
-	_drag.bounds = ActorBounds(_roots).value_or(sf::FloatRect(_geometry->pivot, {}));
-	_drag.lastAngle = std::atan2(_pointer.y - _geometry->origin.y, _pointer.x - _geometry->origin.x);
+	if (!_widget) _drag.bounds = ActorBounds(_roots).value_or(sf::FloatRect(_geometry->pivot, {}));
+	const FVector2 _offset = _widget ? _drag.startWorld - _geometry->pivot : FVector2(_pointer - _geometry->origin);
+	_drag.lastAngle = std::atan2(_offset.y, _offset.x);
 
-	if ((_value.modifiers & VEKA_MODIFIER_OPTION) && _handle != GizmoHandle::Ring)
+	if (!_widget && (_value.modifiers & VEKA_MODIFIER_OPTION) && _handle != GizmoHandle::Ring)
 	{
 		const auto _clipboard = EDITOR_SAVED_DIRECTORY / "_veka_duplicate.ka7";
 		if (!Scene::CopyActors(_roots, _clipboard)) return true;
@@ -196,7 +223,7 @@ bool EditorLayer::BeginGizmoDrag(const VekaDragValue& _value)
 		_roots = std::move(_copies);
 		_drag.recorded = _drag.duplicated = true;
 	}
-	_drag.leader = TransformOf(*context.selected);
+	_drag.leader = TransformOf(*GizmoTarget());
 	for (Actor* _root : _roots) _drag.actors.emplace_back(_root, TransformOf(*_root));
 	CancelPan();
 	glidingCamera = false;
@@ -214,6 +241,7 @@ void EditorLayer::UpdateGizmoDrag(const VekaDragValue& _value)
 		viewportChanged = true;
 		return;
 	}
+	if (gizmoDrag->widget && (gizmoDrag->widget != SelectedHudWidget() || HudViewport().size.x * HudViewport().size.y <= 0.f)) return;
 	GizmoDrag& _drag = *gizmoDrag;
 	const GizmoGeometry& _geometry = _drag.geometry;
 	const sf::Vector2f _pointer{ _value.x, _value.y };
@@ -228,11 +256,12 @@ void EditorLayer::UpdateGizmoDrag(const VekaDragValue& _value)
 	_drag.note.clear();
 	if (_move)
 	{
-		const FVector2 _offset = ViewportWorldPoint(_pointer) - _drag.startWorld;
+		const FVector2 _offset = (_drag.widget ? HudWorldPoint(_pointer) : ViewportWorldPoint(_pointer)) - _drag.startWorld;
 		const float _step = static_cast<float>(std::max(editorSettings.gridSize, 1));
 		const bool _snap = editorSettings.snapToGrid != _shift;
 		const bool _x = _drag.handle != GizmoHandle::MoveY, _y = _drag.handle != GizmoHandle::MoveX;
-		if (_drag.handle == GizmoHandle::MoveFree || (_geometry.x.x > 0.f && std::abs(_geometry.x.y) < 0.0001f))
+		const FVector2 _axisX(std::cos(_geometry.axisAngle), std::sin(_geometry.axisAngle));
+		if (_drag.handle == GizmoHandle::MoveFree || (_axisX.x > 0.f && std::abs(_axisX.y) < 0.0001f))
 		{
 			_delta = { _x ? _offset.x : 0.f, _y ? _offset.y : 0.f };
 			if (_snap)
@@ -240,11 +269,11 @@ void EditorLayer::UpdateGizmoDrag(const VekaDragValue& _value)
 				if (_x) _delta.x = Snapped(_geometry.pivot.x + _delta.x, _step) - _geometry.pivot.x;
 				if (_y) _delta.y = Snapped(_geometry.pivot.y + _delta.y, _step) - _geometry.pivot.y;
 			}
-			_delta = SnapGizmoMove(_drag, _delta, _x, _y);
+			if (!_drag.widget) _delta = SnapGizmoMove(_drag, _delta, _x, _y);
 		}
 		else
 		{
-			const FVector2 _axis(_x ? _geometry.x : _geometry.y);
+			const FVector2 _axis = _x ? _axisX : FVector2(-_axisX.y, _axisX.x);
 			const float _distance = _axis.Dot(_offset);
 			_delta = _axis * (_snap ? Snapped(_distance, _step) : _distance);
 		}
@@ -252,7 +281,8 @@ void EditorLayer::UpdateGizmoDrag(const VekaDragValue& _value)
 	}
 	else if (_rotate)
 	{
-		const float _now = std::atan2(_pointer.y - _geometry.origin.y, _pointer.x - _geometry.origin.x);
+		const FVector2 _offset = _drag.widget ? HudWorldPoint(_pointer) - _geometry.pivot : FVector2(_pointer - _geometry.origin);
+		const float _now = std::atan2(_offset.y, _offset.x);
 		_drag.angle += std::remainder(_now - _drag.lastAngle, 2.f * pi);
 		_drag.lastAngle = _now;
 		_angle = _drag.angle;
@@ -281,9 +311,8 @@ void EditorLayer::UpdateGizmoDrag(const VekaDragValue& _value)
 	}
 	const char* _label = _move ? "Move" : _rotate ? "Rotate" : "Scale";
 	const float _frame = _drag.leader.rotation.ToRadians();
-	for (const auto& [_actor, _start] : _drag.actors)
+	const auto _apply = [&](ITransformable& _object, const Transform& _start)
 	{
-		if (!context.IsSelected(_actor)) continue;
 		const FVector2 _pivot = _drag.pivotMode == 2 ? _start.position : _geometry.pivot;
 		FVector2 _position = _start.position + _delta;
 		if (!_move)
@@ -296,17 +325,22 @@ void EditorLayer::UpdateGizmoDrag(const VekaDragValue& _value)
 		const FVector2 _resultScale(_start.scale.x * _scale.x, _start.scale.y * _scale.y);
 		if (!_drag.recorded)
 		{
-			if ((_position - _start.position).LengthSquared() < 0.000001f && _angle == 0.f && _resultScale == _start.scale) continue;
+			if ((_position - _start.position).LengthSquared() < 0.000001f && _angle == 0.f && _resultScale == _start.scale) return true;
 			const int _before = context.sceneChanges;
 			context.history.Record(context, _label);
 			_drag.recorded = context.sceneChanges != _before;
-			if (!_drag.recorded) break;
+			if (!_drag.recorded) return false;
 		}
 		// Keep the same setter ordering as other scene transforms so children follow their parent.
-		_actor->SetPosition(_position);
-		if (_rotate) _actor->SetRotation(_rotation);
-		if (!_move && !_rotate) _actor->SetScale(_resultScale);
-	}
+		_object.SetPosition(_position);
+		if (_rotate) _object.SetRotation(_rotation);
+		if (!_move && !_rotate) _object.SetScale(_resultScale);
+		return true;
+	};
+	if (_drag.widget) _apply(*_drag.widget, _drag.leader);
+	else
+		for (const auto& [_actor, _start] : _drag.actors)
+			if (context.IsSelected(_actor) && !_apply(*_actor, _start)) break;
 	viewportChanged = true;
 }
 
@@ -336,6 +370,16 @@ void EditorLayer::FinishGizmoDrag(bool _cancel)
 		if (_leader) context.AddToSelection(_leader);
 	}
 	bool _changed = _drag.duplicated;
+	if (_drag.widget && _drag.widget == SelectedHudWidget())
+	{
+		if (_cancel) _drag.widget->SetTransform(_drag.leader);
+		else
+		{
+			const auto _end = TransformOf(*_drag.widget);
+			_changed = (_end.position - _drag.leader.position).LengthSquared() >= 0.000001f
+				|| _end.rotation.ToRadians() != _drag.leader.rotation.ToRadians() || _end.scale != _drag.leader.scale;
+		}
+	}
 	for (const auto& [_actor, _start] : _drag.actors)
 	{
 		if (_drag.duplicated || !context.IsSelected(_actor)) continue;

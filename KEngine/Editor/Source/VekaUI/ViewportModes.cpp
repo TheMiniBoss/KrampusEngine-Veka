@@ -95,7 +95,7 @@ void EditorLayer::ToggleImmersiveViewport(VekaContext*, void* _user)
 
 bool EditorLayer::ImmersiveShortcutAvailable() const
 {
-	return !gizmoDrag && !selectionBox && !panButton
+	return !gizmoDrag && !selectionBox && !panButton && !measurementDrag
 		&& !veka_state_get_bool(nullptr, bookmarkRenameOpen) && !veka_state_get_bool(nullptr, zoomOpen)
 		&& !veka_state_get_bool(nullptr, resolutionControls.popover) && !veka_state_get_bool(nullptr, overlaysOpen);
 }
@@ -103,11 +103,21 @@ bool EditorLayer::ImmersiveShortcutAvailable() const
 bool EditorLayer::HandleImmersiveShortcut(const sf::Event::KeyPressed& _key)
 {
 	using Key = sf::Keyboard::Key;
-	if (_key.code != Key::F11 && !(immersiveViewport && _key.code == Key::Escape)) return false;
+	if (_key.code != Key::F11 && !((immersiveViewport || measureTool || hudEditing) && _key.code == Key::Escape)) return false;
 	if (_key.alt || _key.control || _key.shift || _key.system || (veka_host_wants(host) & VEKA_TAKEN_TEXT)
 		|| !ImmersiveShortcutAvailable()) return false;
-	ToggleImmersiveViewport(nullptr, this);
+	if (_key.code == Key::Escape) EscapeViewportMode(nullptr, this);
+	else ToggleImmersiveViewport(nullptr, this);
 	return true;
+}
+
+void EditorLayer::EscapeViewportMode(VekaContext*, void* _user)
+{
+	auto& _editor = *static_cast<EditorLayer*>(_user);
+	if (!_editor.ImmersiveShortcutAvailable()) return;
+	if (_editor.measureTool) _editor.CloseMeasureTool();
+	else if (_editor.hudEditing) _editor.CloseHudEditing();
+	else if (_editor.immersiveViewport) ToggleImmersiveViewport(nullptr, &_editor);
 }
 
 VekaElement* EditorLayer::BuildViewportModes()
@@ -116,6 +126,10 @@ VekaElement* EditorLayer::BuildViewportModes()
 	VekaElement* _items[]{
 		veka_help(veka_disabled(veka_button(_isolated ? "Exit Isolation" : "Isolate Selection", ToggleIsolation, this), !_isolated && !context.selected),
 			"Show the selected actors and their children. Press I over the Viewport to toggle isolation."),
+		veka_help(veka_button(measureTool ? "Exit Measure Tool" : "Measure Tool", ToggleMeasureTool, this),
+			"Measure distances, offsets and angles. Press M over the Viewport to toggle the tool."),
+		veka_help(veka_button(hudEditing ? "Exit HUD Editing" : "Edit HUD", ToggleHudEditing, this),
+			"Pick screen widgets in the Viewport and transform them using the gizmo."),
 		veka_help(veka_button(immersiveViewport ? "Exit Immersive" : "Immersive Viewport", ToggleImmersiveViewport, this),
 			"Fill the work area with the Viewport. Press F11 to toggle or Escape to exit.")
 	};

@@ -107,6 +107,7 @@ void EditorLayer::Setup(VekaContext* _context, void* _user)
 	_editor.gizmoLocal = veka_state_new_bool(_context, _editor.viewportSettings.localSpace);
 	_editor.gizmoPivot = veka_state_new_int(_context, _editor.viewportSettings.pivotMode);
 	_editor.gizmoGridSnap = veka_state_new_bool(_context, _editor.editorSettings.snapToGrid);
+	_editor.gizmoObjectSnap = veka_state_new_bool(_context, _editor.viewportSettings.objectSnap);
 	_editor.gizmoRotationSnap = veka_state_new_bool(_context, _editor.viewportSettings.snapRotation);
 	_editor.gizmoScaleSnap = veka_state_new_bool(_context, _editor.viewportSettings.snapScale);
 	_editor.zoomOpen = veka_state_new_bool(_context, false);
@@ -135,7 +136,8 @@ VekaElement* EditorLayer::Body(VekaContext*, void* _user)
 		_parts.push_back(_editor.BuildStatusBar());
 	}
 	auto* _body = _editor.BuildBookmarkRename(veka_vstack(0.f, _parts.data(), _parts.size()));
-	if (_editor.immersiveViewport) _body = veka_on_key_press(_body, "escape", ToggleImmersiveViewport, &_editor);
+	if (_editor.immersiveViewport || _editor.measureTool || _editor.hudEditing)
+		_body = veka_on_key_press(_body, "escape", EscapeViewportMode, &_editor);
 	return veka_color_scheme(_body, VEKA_COLOR_SCHEME_DARK);
 }
 
