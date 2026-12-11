@@ -18,6 +18,7 @@ namespace Krampus
 {
 	class CameraComponent;
 	class Engine;
+	class InspectorPanel;
 	class ITransformable;
 	class Widget;
 	class ClassInfo;
@@ -429,6 +430,7 @@ namespace Krampus
 			{ "Performance Stats", "Show frame rate, Viewport render time and actor counts.", &viewportSettings.showStats, "Viewport", { false, false, true } },
 		}};
 		EditorContext context;
+		std::unique_ptr<InspectorPanel> inspector;
 		VekaHost* host = nullptr;
 		VekaState* layout = nullptr;
 		VekaState* focusedPanel = nullptr;

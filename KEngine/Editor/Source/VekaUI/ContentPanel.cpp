@@ -1,4 +1,5 @@
 #include "EditorLayer.h"
+#include "ContentDrag.h"
 
 #include "Core/ContentPath.h"
 
@@ -153,7 +154,7 @@ VekaElement* EditorLayer::BuildContentPanel()
 			auto* _tile = veka_padding(veka_vstack(4.f, _lines, std::size(_lines)), 4.f);
 			_tile = veka_help(veka_background_paint(_tile, veka_token("WindowBackground", VEKA_HIERARCHY_PRIMARY)), _path.c_str());
 			if (_entry.folder) _tile = veka_on_tap(_tile, EnterContentFolder, &_entry);
-			else _tile = veka_draggable(_tile, "krampus.asset", reinterpret_cast<const std::uint8_t*>(_path.data()), _path.size());
+			else _tile = veka_draggable(_tile, VekaUI::ContentDragKind, reinterpret_cast<const std::uint8_t*>(_path.data()), _path.size());
 			_tile = veka_frame(_tile, -1.f, 94.f);
 			if (_type == "Textures" && !_entry.thumbnailAttempted)
 				_tile = veka_on_geometry_change(_tile, RequestContentThumbnail, &_entry);

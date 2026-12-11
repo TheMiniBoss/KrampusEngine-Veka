@@ -1,4 +1,5 @@
 #include "EditorLayer.h"
+#include "ContentDrag.h"
 
 #include "../Module/AssetPlacement.h"
 #include "Core/ContentPath.h"
@@ -11,22 +12,22 @@
 
 using namespace Krampus;
 
+std::filesystem::path VekaUI::DroppedContentPath(const VekaDragItem* _items, std::size_t _count)
+{
+	if (!_items || _count != 1 || !_items[0].data || !_items[0].len) return {};
+	const std::u8string_view _bytes(reinterpret_cast<const char8_t*>(_items[0].data), _items[0].len);
+	if (_bytes.find(u8'\0') != std::u8string_view::npos) return {};
+	const std::filesystem::path _file(_bytes);
+	if (_file.empty() || _file.has_root_path() || IsInternalPath(_file)) return {};
+	if (std::any_of(_file.begin(), _file.end(), [](const auto& _part) { return _part == ".."; })) return {};
+	if (*_file.begin() != CONTENT_DIRECTORY || !ContentPath::KindOf(_file)) return {};
+	return _file;
+}
+
 namespace
 {
 	constexpr VekaColor previewColor{ 0.26f, 0.8f, 0.95f, 1.f };
 	constexpr VekaColor refusedColor{ 1.f, 0.53f, 0.47f, 1.f };
-
-	std::filesystem::path DroppedPath(const VekaDragItem* _items, std::size_t _count)
-	{
-		if (!_items || _count != 1 || !_items[0].data || !_items[0].len) return {};
-		const std::u8string_view _bytes(reinterpret_cast<const char8_t*>(_items[0].data), _items[0].len);
-		if (_bytes.find(u8'\0') != std::u8string_view::npos) return {};
-		const std::filesystem::path _file(_bytes);
-	if (_file.empty() || _file.has_root_path() || IsInternalPath(_file)) return {};
-		if (std::any_of(_file.begin(), _file.end(), [](const auto& _part) { return _part == ".."; })) return {};
-		if (*_file.begin() != CONTENT_DIRECTORY || !ContentPath::KindOf(_file)) return {};
-		return _file;
-	}
 
 	struct PlacementKind
 	{
@@ -48,7 +49,7 @@ namespace
 
 VekaElement* EditorLayer::BindAssetDrop(VekaElement* _picture)
 {
-	const char* _kinds[]{ "krampus.asset" };
+	const char* _kinds[]{ VekaUI::ContentDragKind };
 	_picture = veka_drop_destination(_picture, _kinds, std::size(_kinds), DropAsset, TargetAssetDrop, this);
 	return veka_on_drop_move(_picture, MoveAssetDrop, this);
 }
@@ -61,7 +62,7 @@ void EditorLayer::TargetAssetDrop(VekaContext*, bool _targeted, void* _user)
 void EditorLayer::MoveAssetDrop(VekaContext*, const VekaDragItem* _items, std::size_t _count, float _x, float _y, void* _user)
 {
 	auto& _editor = *static_cast<EditorLayer*>(_user);
-	const auto _file = DroppedPath(_items, _count);
+	const auto _file = VekaUI::DroppedContentPath(_items, _count);
 	if (_file.empty() || _editor.context.playing || !_editor.context.cameraReady || !_editor.context.GetLevel())
 	{
 		_editor.ClearAssetPlacement();
@@ -82,7 +83,7 @@ void EditorLayer::DropAsset(VekaContext* _cx, const VekaDragItem* _items, std::s
 void EditorLayer::PlaceContentAsset(VekaContext* _cx, const VekaDragItem* _items, std::size_t _count, FVector2 _position)
 {
 	if (context.playing || !context.GetLevel()) return;
-	const auto _file = DroppedPath(_items, _count);
+	const auto _file = VekaUI::DroppedContentPath(_items, _count);
 	const auto* _kind = _file.empty() ? nullptr : ContentPath::KindOf(_file);
 	std::error_code _error;
 	if (!_kind || !std::filesystem::is_regular_file(_file, _error) || !DescribePlacement(_kind->folder).valid) return;

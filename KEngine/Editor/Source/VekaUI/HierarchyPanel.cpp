@@ -1,4 +1,5 @@
 #include "EditorLayer.h"
+#include "ContentDrag.h"
 
 #include "Actors/Actor.h"
 #include "GameFramework/Level.h"
@@ -16,7 +17,7 @@ namespace
 {
 	constexpr const char* actorDrag = "krampus.actor";
 	constexpr const char* widgetDrag = "krampus.widget";
-	constexpr const char* assetDrag = "krampus.asset";
+	constexpr const char* assetDrag = VekaUI::ContentDragKind;
 
 	struct HierarchyPayload
 	{

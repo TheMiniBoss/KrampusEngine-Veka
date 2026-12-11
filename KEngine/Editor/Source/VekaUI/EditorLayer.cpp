@@ -1,5 +1,6 @@
 #include "EditorLayer.h"
 #include "HostInput.h"
+#include "InspectorPanel.h"
 
 #include "Core/Engine.h"
 #include "Layers/ScreenSpace.h"
@@ -233,6 +234,7 @@ Bool EditorLayer::OnEvent(const sf::Event& _event)
 		viewportChanged = true;
 	}
 	const std::uint32_t _taken = veka_host_event(host, &*_translated);
+	viewportChanged |= inspector->ApplyEdits();
 	UpdateCursor();
 	if (!_taken && _pressed && !_repeatedModeKey && (HandleImmersiveShortcut(*_pressed) || HandleCameraShortcut(*_pressed))) return true;
 	return _taken != 0;
@@ -257,6 +259,7 @@ void EditorLayer::OnRender(Window& _window)
 	const sf::Clock _viewportTime;
 	UpdateContent();
 	UpdateHierarchy();
+	viewportChanged |= inspector->Update();
 	CaptureViewport();
 	UpdateBillboardTextures();
 	UpdateAssetPreview();
