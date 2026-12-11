@@ -2,6 +2,7 @@
 #include "ConsolePanel.h"
 #include "HostInput.h"
 #include "InspectorPanel.h"
+#include "ProfilerPanel.h"
 
 #include "Core/Engine.h"
 #include "Graphics/Shaders/ShaderLibrary.h"
@@ -44,6 +45,7 @@ void EditorLayer::OnAttach()
 
 	LoadLayout();
 	EngineSettings::LoadSections(EditorSettings::GetPath(), { &editorSettings, &viewportSettings });
+	profiler->LoadSettings();
 	VekaGpu* _gpu = veka_gpu_from_opengl(GetOpenGLFunction, nullptr);
 	if (!_gpu)
 	{
@@ -238,6 +240,7 @@ Bool EditorLayer::OnEvent(const sf::Event& _event)
 		viewportChanged = true;
 	}
 	const std::uint32_t _taken = veka_host_event(host, &*_translated);
+	profiler->ApplyControls();
 	viewportChanged |= inspector->ApplyEdits();
 	UpdateCursor();
 	if (!_taken && _pressed && !_repeatedModeKey && (HandleImmersiveShortcut(*_pressed) || HandleCameraShortcut(*_pressed))) return true;
@@ -266,6 +269,7 @@ void EditorLayer::OnRender(Window& _window)
 	viewportChanged |= console->Update();
 	ShaderLibrary::CheckChanges();
 	viewportChanged |= inspector->Update();
+	viewportChanged |= profiler->Update(layout ? veka_state_get_string(nullptr, layout) : nullptr, immersiveViewport, context.playing);
 	CaptureViewport();
 	UpdateBillboardTextures();
 	UpdateAssetPreview();

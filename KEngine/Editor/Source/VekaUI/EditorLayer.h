@@ -20,6 +20,7 @@ namespace Krampus
 	class Engine;
 	class ConsolePanel;
 	class InspectorPanel;
+	class ProfilerPanel;
 	class ITransformable;
 	class Widget;
 	class ClassInfo;
@@ -433,6 +434,7 @@ namespace Krampus
 		EditorContext context;
 		std::unique_ptr<ConsolePanel> console;
 		std::unique_ptr<InspectorPanel> inspector;
+		std::unique_ptr<ProfilerPanel> profiler;
 		VekaHost* host = nullptr;
 		VekaState* layout = nullptr;
 		VekaState* focusedPanel = nullptr;

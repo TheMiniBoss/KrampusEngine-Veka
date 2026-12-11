@@ -2,6 +2,7 @@
 #include "ConsolePanel.h"
 #include "EditorContext.h"
 #include "InspectorPanel.h"
+#include "ProfilerPanel.h"
 
 #include <fstream>
 #include <iterator>
@@ -69,6 +70,7 @@ EditorLayer::EditorLayer(Engine* _engine) : engine(*_engine), window(_engine->Ge
 	context.settings = &editorSettings;
 	console = std::make_unique<ConsolePanel>(editorSettings);
 	inspector = std::make_unique<InspectorPanel>(context);
+	profiler = std::make_unique<ProfilerPanel>();
 	panelActions.reserve(std::size(panels));
 	for (const Panel& _panel : panels) panelActions.push_back({ this, _panel.id });
 	for (std::size_t _i = 0; _i < bookmarkSlots.size(); ++_i) bookmarkSlots[_i] = { this, static_cast<int>(_i) };
@@ -128,6 +130,8 @@ void EditorLayer::Setup(VekaContext* _context, void* _user)
 	_editor.hierarchyRenameText = veka_state_new_string(_context, "");
 	_editor.hierarchyRenameFocus = veka_state_new_int(_context, 0);
 	_editor.console->Setup(_context);
+	_editor.profiler->Setup(_context);
+	// Inspector allocates new hooks at the end as selections expose more fields.
 	_editor.inspector->Setup(_context);
 }
 
@@ -248,6 +252,7 @@ VekaElement* EditorLayer::BuildDock()
 		else if (_id == "hierarchy") _content = BuildHierarchyPanel();
 		else if (_id == "inspector") _content = inspector->Build();
 		else if (_id == "console") _content = console->Build();
+		else if (_id == "profiler") _content = profiler->Build();
 		else _content = veka_spacer();
 		_children[_i] = veka_plugin_view("dock.Panel", _params, std::size(_params), &_content, 1);
 	}
