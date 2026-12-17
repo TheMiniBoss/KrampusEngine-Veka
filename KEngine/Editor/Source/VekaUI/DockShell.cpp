@@ -2,6 +2,7 @@
 #include "ConsolePanel.h"
 #include "EditorContext.h"
 #include "InspectorPanel.h"
+#include "NetworkPanel.h"
 #include "ProfilerPanel.h"
 
 #include <fstream>
@@ -70,6 +71,7 @@ EditorLayer::EditorLayer(Engine* _engine) : engine(*_engine), window(_engine->Ge
 	context.settings = &editorSettings;
 	console = std::make_unique<ConsolePanel>(editorSettings);
 	inspector = std::make_unique<InspectorPanel>(context);
+	network = std::make_unique<NetworkPanel>(engine);
 	profiler = std::make_unique<ProfilerPanel>();
 	panelActions.reserve(std::size(panels));
 	for (const Panel& _panel : panels) panelActions.push_back({ this, _panel.id });
@@ -109,6 +111,7 @@ void EditorLayer::Setup(VekaContext* _context, void* _user)
 		_toggle.state = _toggle.value ? veka_state_new_bool(_context, *_toggle.value) : _editor.resolutionControls.show;
 	_editor.layout = veka_state_new_string(_context, _editor.lastLayout.c_str());
 	_editor.focusedPanel = veka_state_new_string(_context, "");
+	_editor.historySelection = veka_state_new_int(_context, 0);
 	_editor.gizmoTool = veka_state_new_int(_context, static_cast<int>(_editor.gizmoMode));
 	_editor.gizmoLocal = veka_state_new_bool(_context, _editor.viewportSettings.localSpace);
 	_editor.gizmoPivot = veka_state_new_int(_context, _editor.viewportSettings.pivotMode);
@@ -122,7 +125,8 @@ void EditorLayer::Setup(VekaContext* _context, void* _user)
 	_editor.overlayFilter = veka_state_new_string(_context, "");
 	_editor.bookmarkRenameOpen = veka_state_new_bool(_context, false);
 	_editor.bookmarkRenameText = veka_state_new_string(_context, "");
-	_editor.droppedSceneOpen = veka_state_new_bool(_context, false);
+	_editor.sceneDialogOpen = veka_state_new_bool(_context, false);
+	_editor.sceneFileName = veka_state_new_string(_context, "");
 	_editor.hierarchyFilter = veka_state_new_string(_context, "");
 	_editor.hierarchySelection = veka_state_new_int(_context, -1);
 	_editor.hierarchyReveal = veka_state_new_int(_context, -1);
@@ -130,6 +134,7 @@ void EditorLayer::Setup(VekaContext* _context, void* _user)
 	_editor.hierarchyRenameText = veka_state_new_string(_context, "");
 	_editor.hierarchyRenameFocus = veka_state_new_int(_context, 0);
 	_editor.console->Setup(_context);
+	_editor.network->Setup(_context);
 	_editor.profiler->Setup(_context);
 	// Inspector allocates new hooks at the end as selections expose more fields.
 	_editor.inspector->Setup(_context);
@@ -144,7 +149,12 @@ VekaElement* EditorLayer::Body(VekaContext*, void* _user)
 		_parts.push_back(_editor.BuildTitleBar());
 		_parts.push_back(veka_divider());
 	}
-	_parts.push_back(_editor.immersiveViewport ? _editor.BuildImmersiveBar() : _editor.BuildMenu());
+	if (_editor.immersiveViewport) _parts.push_back(_editor.BuildImmersiveBar());
+	else
+	{
+		VekaElement* _toolbar[]{ veka_menu_bar(), veka_spacer(), _editor.BuildPlayControls(), veka_spacer() };
+		_parts.push_back(Bar(veka_hstack(4.f, _toolbar, std::size(_toolbar))));
+	}
 	_parts.push_back(veka_divider());
 	_parts.push_back(_editor.immersiveViewport ? _editor.BuildViewport() : _editor.BuildDock());
 	if (!_editor.immersiveViewport)
@@ -152,11 +162,12 @@ VekaElement* EditorLayer::Body(VekaContext*, void* _user)
 		_parts.push_back(veka_divider());
 		_parts.push_back(_editor.BuildStatusBar());
 	}
-	auto* _body = _editor.BuildBookmarkRename(veka_vstack(0.f, _parts.data(), _parts.size()));
+	auto* _body = _editor.notifications.Overlay(veka_vstack(0.f, _parts.data(), _parts.size()));
+	_body = _editor.BuildBookmarkRename(_body);
 	_body = _editor.BuildHierarchyRename(_body);
-	_body = _editor.BuildDroppedSceneSheet(_body);
+	_body = _editor.BuildSceneDialog(_body);
 	_body = veka_keyboard_shortcut(veka_on_key_press(_body, "escape", CancelAssetDrop, &_editor), "escape", 0);
-	return veka_color_scheme(_body, VEKA_COLOR_SCHEME_DARK);
+	return veka_color_scheme(_editor.WithAppCommands(_body), VEKA_COLOR_SCHEME_DARK);
 }
 
 void EditorLayer::ShowPanel(VekaContext* _context, void* _user)
@@ -178,12 +189,7 @@ void EditorLayer::ResetLayout(VekaContext* _context, void* _user)
 	veka_state_set_string(_context, _editor.focusedPanel, "viewport");
 }
 
-void EditorLayer::Quit(VekaContext*, void* _user)
-{
-	static_cast<EditorLayer*>(_user)->engine.QuitGame();
-}
-
-VekaElement* EditorLayer::BuildMenu()
+VekaElement* EditorLayer::WithAppCommands(VekaElement* _body)
 {
 	const auto _panelMenu = [this](const char* _title, Menu _menu)
 	{
@@ -203,14 +209,25 @@ VekaElement* EditorLayer::BuildMenu()
 		}
 		if (_menu == Menu::View)
 		{
-			_items.push_back(veka_divider());
 			_items.push_back(veka_help(veka_button("Reset Dock Layout", ResetLayout, this),
 				"Restore the default panel positions and tab groups."));
+			return veka_command_group(VEKA_COMMAND_GROUP_POSITION_AFTER, VEKA_COMMAND_GROUP_PLACEMENT_SIDEBAR,
+				_items.data(), _items.size());
 		}
-		return veka_menu(_title, _items.data(), _items.size());
+		return veka_command_menu(_title, _items.data(), _items.size());
 	};
 
 	VekaElement* _fileItems[]{ veka_help(veka_button("Exit", Quit, this), "Close the editor.") };
+	const bool _fileEnabled = CanEditScene() && sceneDialog == SceneDialog::None;
+	VekaElement* _openItems[]{
+		veka_disabled(veka_keyboard_shortcut(veka_button("New Scene", NewScene, this), "n", VEKA_MODIFIER_CONTROL), !_fileEnabled),
+		veka_disabled(veka_keyboard_shortcut(veka_button("Open Scene…", BrowseScenes, this), "o", VEKA_MODIFIER_CONTROL), !_fileEnabled),
+	};
+	VekaElement* _saveItems[]{
+		veka_disabled(veka_keyboard_shortcut(veka_button("Save Scene", SaveScene, this), "s", VEKA_MODIFIER_CONTROL), !_fileEnabled),
+		veka_disabled(veka_keyboard_shortcut(veka_button("Save Scene As…", SaveSceneAs, this), "s",
+			VEKA_MODIFIER_CONTROL | VEKA_MODIFIER_SHIFT), !_fileEnabled),
+	};
 	const bool _sceneEditable = !context.playing && !gizmoDrag;
 	const auto _historyAction = [this](const char* _label, const char* _help, VekaActionFn _action, bool _enabled, std::uint32_t _modifiers)
 	{
@@ -222,16 +239,19 @@ VekaElement* EditorLayer::BuildMenu()
 		_historyAction("Redo", "Restore the next edit in the scene history.", Redo, _sceneEditable && context.history.CanRedo(), VEKA_MODIFIER_CONTROL | VEKA_MODIFIER_SHIFT),
 	};
 	VekaElement* _menus[]{
-		veka_menu("File", _fileItems, std::size(_fileItems)),
-		veka_menu("Edit", _editItems, std::size(_editItems)),
+		veka_command_group(VEKA_COMMAND_GROUP_POSITION_REPLACING, VEKA_COMMAND_GROUP_PLACEMENT_NEW_ITEM,
+			_openItems, std::size(_openItems)),
+		veka_command_group(VEKA_COMMAND_GROUP_POSITION_REPLACING, VEKA_COMMAND_GROUP_PLACEMENT_SAVE_ITEM,
+			_saveItems, std::size(_saveItems)),
+		veka_command_group(VEKA_COMMAND_GROUP_POSITION_REPLACING, VEKA_COMMAND_GROUP_PLACEMENT_APP_TERMINATION,
+			_fileItems, std::size(_fileItems)),
+		veka_command_group(VEKA_COMMAND_GROUP_POSITION_REPLACING, VEKA_COMMAND_GROUP_PLACEMENT_UNDO,
+			_editItems, std::size(_editItems)),
 		_panelMenu("View", Menu::View),
 		_panelMenu("Tools", Menu::Tools),
 		_panelMenu("Settings", Menu::Settings),
-		veka_spacer(),
-		BuildPlayControls(),
-		veka_spacer(),
 	};
-	return Bar(veka_hstack(4.f, _menus, std::size(_menus)));
+	return veka_commands(_body, _menus, std::size(_menus));
 }
 
 VekaElement* EditorLayer::BuildDock()
@@ -252,7 +272,9 @@ VekaElement* EditorLayer::BuildDock()
 		else if (_id == "hierarchy") _content = BuildHierarchyPanel();
 		else if (_id == "inspector") _content = inspector->Build();
 		else if (_id == "console") _content = console->Build();
+		else if (_id == "network") _content = network->Build();
 		else if (_id == "profiler") _content = profiler->Build();
+		else if (_id == "history") _content = BuildHistoryPanel();
 		else _content = veka_spacer();
 		_children[_i] = veka_plugin_view("dock.Panel", _params, std::size(_params), &_content, 1);
 	}

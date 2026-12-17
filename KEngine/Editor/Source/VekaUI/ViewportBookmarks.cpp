@@ -146,8 +146,16 @@ void EditorLayer::SetBookmark(VekaContext*, void* _user)
 	const auto& _existing = _editor.bookmarks[_slot.index];
 	CameraBookmark _bookmark{ _editor.context.cameraCenter, _editor.context.cameraZoom,
 		_existing ? _existing->name : std::format("Bookmark {}", _slot.index + 1) };
-	if (_editor.SaveBookmark(_slot.index, std::move(_bookmark))) _editor.lastBookmark = _slot.index;
-	else LOG_WARNING("Viewport: cannot save the camera bookmark");
+	if (_editor.SaveBookmark(_slot.index, std::move(_bookmark)))
+	{
+		_editor.lastBookmark = _slot.index;
+		_editor.notifications.Push("Camera bookmark saved");
+	}
+	else
+	{
+		LOG_WARNING("Viewport: cannot save the camera bookmark");
+		_editor.notifications.Push("Could not save the camera bookmark", true);
+	}
 }
 
 void EditorLayer::GoToBookmark(VekaContext*, void* _user)
@@ -196,8 +204,16 @@ void EditorLayer::FinishBookmarkRename(VekaContext* _context, void* _user)
 	if (!_value || !*_value) return;
 	CameraBookmark _bookmark = *_editor.bookmarks[_index];
 	_bookmark.name = _value;
-	if (_editor.SaveBookmark(_index, std::move(_bookmark))) CancelBookmarkRename(_context, _user);
-	else LOG_WARNING("Viewport: cannot rename the camera bookmark");
+	if (_editor.SaveBookmark(_index, std::move(_bookmark)))
+	{
+		CancelBookmarkRename(_context, _user);
+		_editor.notifications.Push("Camera bookmark renamed");
+	}
+	else
+	{
+		LOG_WARNING("Viewport: cannot rename the camera bookmark");
+		_editor.notifications.Push("Could not rename the camera bookmark", true);
+	}
 }
 
 void EditorLayer::CancelBookmarkRename(VekaContext* _context, void* _user)
@@ -212,7 +228,12 @@ void EditorLayer::DeleteBookmark(VekaContext*, void* _user)
 	const auto& _slot = *static_cast<const BookmarkSlot*>(_user);
 	auto& _editor = *_slot.editor;
 	if (!_editor.bookmarks[_slot.index]) return;
-	if (!_editor.SaveBookmark(_slot.index, std::nullopt)) LOG_WARNING("Viewport: cannot remove the camera bookmark");
+	if (_editor.SaveBookmark(_slot.index, std::nullopt)) _editor.notifications.Push("Camera bookmark removed");
+	else
+	{
+		LOG_WARNING("Viewport: cannot remove the camera bookmark");
+		_editor.notifications.Push("Could not remove the camera bookmark", true);
+	}
 }
 
 VekaElement* EditorLayer::BuildBookmarkMenu()

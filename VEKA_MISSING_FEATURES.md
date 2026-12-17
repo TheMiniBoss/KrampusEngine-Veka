@@ -1,8 +1,8 @@
 # Veka missing features for KrampusEngine
 
-Latest SDK checked: [v0.31.0-261211.4](https://github.com/TheMiniBoss/Veka/releases/tag/v0.31.0-261211.4), `veka.h` read on 2026-12-11.
+SDK checked on 2026-12-14 with a local build of Veka 0.46.0 (`0218df4`).
 
-Status: **WindowControls needs a host-mode command API.**
+**All five host integration findings below are resolved.**
 
 ## Summary
 
@@ -14,7 +14,7 @@ The two phase 2 step 0 findings from v0.18.0 and the right- and middle-button dr
 | 2 | Activate and focus a docked or floating panel by its stable ID | Resolved | `CurveEditor.cpp:386–406`, `EditorLayer.cpp:263`, `ContentPanel.cpp:600`, `ViewportTools.cpp:327` | `veka_plugin_call_text("dock.activate", …)`, `dock.Space(focused:)`, `veka_focused` |
 | 3 | Camera pan with secondary and middle mouse-button drags | Resolved | `EditorCamera.cpp:48–100`, `EditorViewport.cpp:508–509` | `veka_drag_gesture_buttons`, `veka_context_menu_on_release` |
 | 4 | Choose the pointer shape over a custom gizmo handle | Resolved | `EditorGizmo.cpp:127–143` | `veka_cursor_at`, `veka_host_cursor`, `VEKA_CURSOR_RESIZE_ALL` |
-| 5 | Run WindowControls commands on the main SFML host window | Open | `KEngine/Editor/Source/VekaUI/TitleBar.cpp:112–169` | `veka_window_controls`, `veka_host_set_window_callback` |
+| 5 | Run WindowControls commands on the main SFML host window | Resolved | [TitleBar.cpp](KEngine/Editor/Source/VekaUI/TitleBar.cpp) | `veka_window_controls`, `veka_host_set_window_command_callback`, `veka_host_set_window_maximized` |
 
 ## 1. Single-window docking mode
 
@@ -48,8 +48,7 @@ In v0.18.0, setting the keyboard focus state left an inactive dock tab hidden. W
 - **Where it is used** — `KEngine/Editor/Source/VekaUI/TitleBar.cpp:112–127` sends the window commands. `TitleBar.cpp:147–169` builds the bar. `KEngine/Editor/Source/VekaUI/EditorLayer.cpp:51` creates the embedded Veka host.
 - **What Veka offers today** — `veka_window_controls()` builds the three system-styled buttons in the C SDK. `veka_host_set_window_callback` reports lifecycle changes for separately declared floating windows. [Released C header](https://github.com/TheMiniBoss/Veka/blob/v0.31.0-261211.4/crates/veka-ffi/include/veka.h) · [Host mode](https://github.com/TheMiniBoss/Veka/blob/v0.31.0-261211.4/Docs/HOST_MODE.md).
 - **Retest (v0.31.0)** — An SFML 3 / OpenGL C host rendered the 138 × 32 point control group. Each button captured a primary-pointer press and release. After a render and SFML event pump, Windows reported no minimized or maximized window, SFML received no close event, and the Veka host window callback fired zero times.
-- **Suggested API** — Expose a callback or command queue for the main host's window controls with close, minimize, and maximize or restore commands. Let the host supply its maximized state so Veka can update the icon and accessibility label.
-- **Blocking** — The stock control group cannot yet replace the working SFML title-bar buttons.
+- **Retest (v0.46.0)** — The editor uses `veka_host_set_window_command_callback` to post Win32 minimize, maximize, restore and close requests. It reports the native maximized state with `veka_host_set_window_maximized`. The hit test uses `veka_host_window_region_at` to identify the draggable region.
 
 ## Covered capabilities
 

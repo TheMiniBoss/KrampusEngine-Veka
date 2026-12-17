@@ -68,10 +68,8 @@ void EditorLayer::ViewportGeometry(VekaContext*, float, float, float _width, flo
 void EditorLayer::ViewportHover(VekaContext*, bool _hovering, float _x, float _y, void* _user)
 {
 	auto& _editor = *static_cast<EditorLayer*>(_user);
-	const auto _position = _hovering ? std::optional(sf::Vector2f(_x, _y)) : std::nullopt;
-	if (_editor.viewportPointer == _position) return;
-	_editor.viewportPointer = _position;
-	_editor.viewportChanged = true;
+	// CaptureViewport already requests a repaint of the canvases before each render.
+	_editor.viewportPointer = _hovering ? std::optional(sf::Vector2f(_x, _y)) : std::nullopt;
 }
 
 void EditorLayer::UpdateViewportSettings()

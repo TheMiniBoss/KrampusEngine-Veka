@@ -19,7 +19,11 @@ void EditorLayer::ToggleIsolation(VekaContext*, void* _user)
 	}
 	for (const Actor* _actor : _editor.context.SelectedRoots())
 		if (!_actor->IsHiddenInEditor()) _editor.isolationRoots.insert(_actor->GetId());
-	if (_editor.isolationRoots.empty()) return;
+	if (_editor.isolationRoots.empty())
+	{
+		_editor.notifications.Push("Select actors to isolate first");
+		return;
+	}
 	_editor.isolationScene = _editor.context.scenePath;
 	_editor.ApplyIsolation();
 	_editor.viewportChanged = true;

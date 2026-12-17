@@ -15,13 +15,14 @@ using namespace Krampus;
 namespace
 {
 	constexpr UINT_PTR frameSubclassId = 1;
+	constexpr float titleBarHeight = 38.f;
 
 	void RecalculateFrame(HWND _window)
 	{
 		SetWindowPos(_window, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 	}
 
-	LRESULT WindowHitTest(HWND _window, LPARAM _position, const sf::FloatRect& _caption)
+	LRESULT WindowHitTest(HWND _window, LPARAM _position, VekaHost* _host)
 	{
 		const POINT _screen{ GET_X_LPARAM(_position), GET_Y_LPARAM(_position) };
 		if (!IsZoomed(_window))
@@ -40,7 +41,10 @@ namespace
 		}
 		POINT _client = _screen;
 		ScreenToClient(_window, &_client);
-		return _caption.contains({ static_cast<float>(_client.x), static_cast<float>(_client.y) }) ? HTCAPTION : HTCLIENT;
+		if (_client.y >= 0 && _client.y < titleBarHeight &&
+			veka_host_window_region_at(_host, static_cast<float>(_client.x), static_cast<float>(_client.y)) == VEKA_WINDOW_REGION_DRAG)
+			return HTCAPTION;
+		return HTCLIENT;
 	}
 
 	LRESULT CALLBACK WindowFrameProc(HWND _window, UINT _message, WPARAM _wParam, LPARAM _lParam,
@@ -62,7 +66,7 @@ namespace
 			}
 			return 0;
 		}
-		if (_message == WM_NCHITTEST) return WindowHitTest(_window, _lParam, *reinterpret_cast<const sf::FloatRect*>(_state));
+		if (_message == WM_NCHITTEST) return WindowHitTest(_window, _lParam, reinterpret_cast<VekaHost*>(_state));
 		if (_message == WM_NCDESTROY) RemoveWindowSubclass(_window, WindowFrameProc, _id);
 		return DefSubclassProc(_window, _message, _wParam, _lParam);
 	}
@@ -82,13 +86,15 @@ namespace
 void EditorLayer::AttachWindowFrame()
 {
 	const HWND _window = window.getNativeHandle();
-	if (!_window || !SetWindowSubclass(_window, WindowFrameProc, frameSubclassId, reinterpret_cast<DWORD_PTR>(&captionBounds)))
+	if (!_window || veka_host_set_window_command_callback(host, ApplyWindowCommand, this) != 0 ||
+		!SetWindowSubclass(_window, WindowFrameProc, frameSubclassId, reinterpret_cast<DWORD_PTR>(host)))
 	{
 		LOG_WARNING("Editor: cannot attach the Veka window frame");
 		return;
 	}
 	customWindowFrame = true;
 	RecalculateFrame(_window);
+	SyncWindowFrame();
 	veka_host_refresh(host);
 }
 
@@ -96,7 +102,6 @@ void EditorLayer::DetachWindowFrame()
 {
 	if (!customWindowFrame) return;
 	customWindowFrame = false;
-	captionBounds = {};
 	if (const HWND _window = window.getNativeHandle())
 	{
 		RemoveWindowSubclass(_window, WindowFrameProc, frameSubclassId);
@@ -104,66 +109,38 @@ void EditorLayer::DetachWindowFrame()
 	}
 }
 
-void EditorLayer::CaptionGeometry(VekaContext*, float _x, float _y, float _width, float _height, void* _user)
+void EditorLayer::SyncWindowFrame()
 {
-	static_cast<EditorLayer*>(_user)->captionBounds = { { _x, _y }, { _width, _height } };
+	if (customWindowFrame) veka_host_set_window_maximized(host, IsZoomed(window.getNativeHandle()) != FALSE);
 }
 
-void EditorLayer::MinimizeWindow(VekaContext*, void* _user)
-{
-	PostMessageW(static_cast<EditorLayer*>(_user)->window.getNativeHandle(), WM_SYSCOMMAND, SC_MINIMIZE, 0);
-}
-
-void EditorLayer::ToggleMaximizedWindow(VekaContext*, void* _user)
+void EditorLayer::ApplyWindowCommand(VekaWindowCommand _command, void* _user)
 {
 	const HWND _window = static_cast<EditorLayer*>(_user)->window.getNativeHandle();
-	PostMessageW(_window, WM_SYSCOMMAND, IsZoomed(_window) ? SC_RESTORE : SC_MAXIMIZE, 0);
-}
-
-void EditorLayer::CloseWindow(VekaContext*, void* _user)
-{
-	PostMessageW(static_cast<EditorLayer*>(_user)->window.getNativeHandle(), WM_CLOSE, 0, 0);
-}
-
-void EditorLayer::DrawWindowSizeIcon(VekaCanvasCtx* _canvas, float _width, float _height, void* _user)
-{
-	const bool _maximized = IsZoomed(static_cast<EditorLayer*>(_user)->window.getNativeHandle()) != FALSE;
-	const float _x = std::floor(_width * 0.5f) + 0.5f;
-	const float _y = std::floor(_height * 0.5f) + 0.5f;
-	using Path = std::unique_ptr<VekaPath, decltype(&veka_path_free)>;
-	const Path _icon(veka_path_rect(_x - 5.f, _y - (_maximized ? 3.f : 5.f), _maximized ? 8.f : 10.f, _maximized ? 8.f : 10.f), veka_path_free);
-	if (_maximized)
+	switch (_command)
 	{
-		veka_path_move_to(_icon.get(), _x - 2.f, _y - 3.f);
-		veka_path_line_to(_icon.get(), _x - 2.f, _y - 6.f);
-		veka_path_line_to(_icon.get(), _x + 6.f, _y - 6.f);
-		veka_path_line_to(_icon.get(), _x + 6.f, _y + 2.f);
-		veka_path_line_to(_icon.get(), _x + 3.f, _y + 2.f);
+	case VEKA_WINDOW_COMMAND_MINIMIZE:
+		PostMessageW(_window, WM_SYSCOMMAND, SC_MINIMIZE, 0);
+		break;
+	case VEKA_WINDOW_COMMAND_TOGGLE_MAXIMIZE:
+		PostMessageW(_window, WM_SYSCOMMAND, IsZoomed(_window) ? SC_RESTORE : SC_MAXIMIZE, 0);
+		break;
+	case VEKA_WINDOW_COMMAND_CLOSE:
+		PostMessageW(_window, WM_CLOSE, 0, 0);
+		break;
+	default:
+		break;
 	}
-	const VekaStrokeStyle _style = veka_stroke_style(1.f);
-	veka_canvas_stroke(_canvas, _icon.get(), { 0.94f, 0.94f, 0.95f, 1.f }, &_style);
 }
 
 VekaElement* EditorLayer::BuildTitleBar()
 {
 	const HWND _window = window.getNativeHandle();
 	const std::string _title = TitleText(_window);
-	const bool _maximized = IsZoomed(_window) != FALSE;
-	constexpr float _height = 38.f;
 	VekaElement* _caption[]{ veka_frame(veka_spacer(), 12.f, -1.f),
 		veka_font_weight(veka_text(_title.c_str()), VEKA_WEIGHT_SEMIBOLD), veka_spacer() };
-	auto* _draggable = veka_on_geometry_change(veka_frame(veka_hstack(0.f, _caption, std::size(_caption)), -1.f, _height),
-		CaptionGeometry, this);
-	const auto _button = [this](const char* _mark, const char* _help, VekaActionFn _action)
-	{
-		return veka_frame(veka_help(veka_button(_mark, _action, this), _help), 36.f, -1.f);
-	};
-	VekaElement* _sizeParts[]{ _button("  ", _maximized ? "Restore window" : "Maximize", ToggleMaximizedWindow),
-		veka_allows_hit_testing(veka_frame(veka_canvas(DrawWindowSizeIcon, this), 36.f, 24.f), false) };
-	VekaElement* _parts[]{ _draggable,
-		_button("\xE2\x88\x92", "Minimize", MinimizeWindow),
-		veka_zstack(_sizeParts, std::size(_sizeParts)),
-		_button("\xC3\x97", "Close", CloseWindow), veka_frame(veka_spacer(), 6.f, -1.f) };
-	return veka_background_paint(veka_frame(veka_hstack(1.f, _parts, std::size(_parts)), -1.f, _height),
+	auto* _draggable = veka_window_drag_area(veka_frame(veka_hstack(0.f, _caption, std::size(_caption)), -1.f, titleBarHeight));
+	VekaElement* _parts[]{ _draggable, veka_window_controls() };
+	return veka_background_paint(veka_frame(veka_hstack(1.f, _parts, std::size(_parts)), -1.f, titleBarHeight),
 		veka_token("WindowBackground", VEKA_HIERARCHY_PRIMARY));
 }

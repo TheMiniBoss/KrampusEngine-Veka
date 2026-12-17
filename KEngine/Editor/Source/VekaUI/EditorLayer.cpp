@@ -2,6 +2,7 @@
 #include "ConsolePanel.h"
 #include "HostInput.h"
 #include "InspectorPanel.h"
+#include "NetworkPanel.h"
 #include "ProfilerPanel.h"
 
 #include "Core/Engine.h"
@@ -42,10 +43,12 @@ void EditorLayer::OnAttach()
 		LOG_ERROR("Editor: cannot activate the SFML OpenGL context for Veka");
 		return;
 	}
+	windowContextId = sf::Context::getActiveContextId();
 
 	LoadLayout();
 	EngineSettings::LoadSections(EditorSettings::GetPath(), { &editorSettings, &viewportSettings });
 	profiler->LoadSettings();
+	veka_set_app_name("Krampus Engine");
 	VekaGpu* _gpu = veka_gpu_from_opengl(GetOpenGLFunction, nullptr);
 	if (!_gpu)
 	{
@@ -103,6 +106,7 @@ void EditorLayer::OnUpdate(const Float&)
 {
 	if (!host) return;
 	context.history.Update(context);
+	UpdateHistoryPanel();
 	UpdateViewportSettings();
 	UpdateResolutionSettings();
 	UpdateGizmoMode();
@@ -121,8 +125,14 @@ void EditorLayer::RefreshStatus()
 
 	const auto& _timer = _level->GetTimerManager();
 	now += _timer.GetElapsedTime();
-	const float _smoothedFPS = _timer.GetSmoothedFPS();
-	const int _fps = std::isfinite(_smoothedFPS) ? static_cast<int>(std::lround(_smoothedFPS)) : 0;
+	if (now >= nextFpsUpdate)
+	{
+		nextFpsUpdate = now + 0.25;
+		const float _smoothedFPS = _timer.GetSmoothedFPS();
+		const int _fps = std::isfinite(_smoothedFPS) ? static_cast<int>(std::lround(_smoothedFPS)) : 0;
+		viewportChanged |= fps != _fps;
+		fps = _fps;
+	}
 	if (!context.playing)
 		if (const auto* _scene = Cast<SceneLevel>(_level))
 		{
@@ -134,12 +144,9 @@ void EditorLayer::RefreshStatus()
 	const auto _name = context.scenePath.stem().u8string();
 	const std::string _sceneName(_name.begin(), _name.end());
 	const std::size_t _actorCount = _level->GetActorManager().GetActors().size();
-	if (sceneName == _sceneName && actorCount == _actorCount && fps == _fps) return;
-
+	viewportChanged |= sceneName != _sceneName || actorCount != _actorCount;
 	sceneName = _sceneName;
 	actorCount = _actorCount;
-	fps = _fps;
-	veka_host_refresh(host);
 }
 
 bool EditorLayer::Resize(sf::Vector2u _size)
@@ -162,11 +169,17 @@ bool EditorLayer::Resize(sf::Vector2u _size)
 
 Bool EditorLayer::OnEvent(const sf::Event& _event)
 {
-	if (!host || !window.setActive(true)) return false;
+	if (!host) return false;
+	if (_event.is<sf::Event::Closed>())
+	{
+		RequestSceneAction(nullptr, SceneAction::Quit);
+		return true;
+	}
+	if (sf::Context::getActiveContextId() != windowContextId && !window.setActive(true)) return false;
 	if (const auto* _resize = _event.getIf<sf::Event::Resized>())
 	{
 		Resize(_resize->size);
-		if (customWindowFrame) veka_host_refresh(host);
+		SyncWindowFrame();
 		return false;
 	}
 	if (_event.is<sf::Event::FocusLost>())
@@ -192,6 +205,11 @@ Bool EditorLayer::OnEvent(const sf::Event& _event)
 	if (_pressed)
 	{
 		using Key = sf::Keyboard::Key;
+		if (_pressed->code == Key::Escape && sceneDialog != SceneDialog::None)
+		{
+			CancelSceneDialog(nullptr, this);
+			return true;
+		}
 		if (HandleHierarchyShortcut(*_pressed)) return true;
 		if (_pressed->code == Key::Space) spaceHeld = true;
 		if (_pressed->code == Key::I) _repeatedModeKey = std::exchange(isolationKeyHeld, true);
@@ -242,9 +260,10 @@ Bool EditorLayer::OnEvent(const sf::Event& _event)
 	const std::uint32_t _taken = veka_host_event(host, &*_translated);
 	profiler->ApplyControls();
 	viewportChanged |= inspector->ApplyEdits();
-	UpdateCursor();
-	if (!_taken && _pressed && !_repeatedModeKey && (HandleImmersiveShortcut(*_pressed) || HandleCameraShortcut(*_pressed))) return true;
-	return _taken != 0;
+	cursorNeedsUpdate = true;
+	if (!_taken && _pressed && !_repeatedModeKey && sceneDialog == SceneDialog::None
+		&& (HandleImmersiveShortcut(*_pressed) || HandleCameraShortcut(*_pressed))) return true;
+	return _taken != 0 || sceneDialog != SceneDialog::None;
 }
 
 void EditorLayer::UpdateCursor()
@@ -269,7 +288,9 @@ void EditorLayer::OnRender(Window& _window)
 	viewportChanged |= console->Update();
 	ShaderLibrary::CheckChanges();
 	viewportChanged |= inspector->Update();
-	viewportChanged |= profiler->Update(layout ? veka_state_get_string(nullptr, layout) : nullptr, immersiveViewport, context.playing);
+	profiler->Update(layout ? veka_state_get_string(nullptr, layout) : nullptr, immersiveViewport, context.playing);
+	network->Update(layout ? veka_state_get_string(nullptr, layout) : nullptr, immersiveViewport);
+	notifications.Update();
 	CaptureViewport();
 	UpdateBillboardTextures();
 	UpdateAssetPreview();
@@ -292,8 +313,9 @@ void EditorLayer::OnRender(Window& _window)
 			return;
 		}
 		hasOverlay = hasOverlay || _rendered > 0;
-		UpdateCursor();
+		cursorNeedsUpdate = true;
 	}
+	if (std::exchange(cursorNeedsUpdate, false)) UpdateCursor();
 	if (!hasOverlay) return;
 
 	const sf::View _gameView = window.getView();

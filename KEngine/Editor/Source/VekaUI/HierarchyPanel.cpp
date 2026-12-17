@@ -325,7 +325,7 @@ bool EditorLayer::HandleHierarchyShortcut(const sf::Event::KeyPressed& _key)
 	}
 	if (_key.code != Key::Delete && _key.code != Key::F2) return false;
 	if (!hierarchyKeyboardFocus || immersiveViewport || context.playing || textInputActive || renamingHierarchyRow
-		|| !context.pendingScene.empty() || _key.alt || _key.control || _key.system || _key.shift) return false;
+		|| sceneDialog != SceneDialog::None || _key.alt || _key.control || _key.system || _key.shift) return false;
 	if (!context.selected && !context.selectedWidget) return false;
 	if (_key.code == Key::Delete) DeleteHierarchySelection(nullptr, this);
 	else

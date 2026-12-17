@@ -1,4 +1,5 @@
 #include "ProfilerPanel.h"
+#include "DockLayout.h"
 #include "EditorContext.h"
 #include "Utilities/Debug/Profiler.h"
 
@@ -6,7 +7,6 @@
 #include <cmath>
 #include <format>
 #include <limits>
-#include <sstream>
 #include <utility>
 
 using namespace Krampus;
@@ -34,7 +34,7 @@ namespace
 		const double _unbounded = std::numeric_limits<double>::infinity();
 		const VekaParam _frame[]{
 			{ "idealWidth", veka_number(0.0) }, { "maxWidth", veka_number(_unbounded) },
-			{ "alignment", veka_string("leading") },
+			{ "alignment", veka_string(_height ? "topLeading" : "leading") },
 			{ "idealHeight", veka_number(0.0) }, { "maxHeight", veka_number(_unbounded) },
 		};
 		return veka_modifier(_content, "frame", _frame, _height ? std::size(_frame) : 3);
@@ -50,6 +50,7 @@ void ProfilerPanel::Setup(VekaContext* _context)
 {
 	pause = veka_state_new_bool(_context, Profiler::paused);
 	frames = veka_state_new_number(_context, 60.0);
+	model.reset(veka_shared_new());
 }
 
 void ProfilerPanel::ApplyControls()
@@ -57,48 +58,22 @@ void ProfilerPanel::ApplyControls()
 	if (pause) Profiler::paused = veka_state_get_bool(nullptr, pause);
 }
 
-bool ProfilerPanel::PanelIsSelected(std::string_view _layout)
+void ProfilerPanel::Update(const char* _layout, bool _immersive, bool _playing)
 {
-	// In the Dock serialization, '*' marks the visible tab. Unmarked groups show the first tab.
-	std::istringstream _lines{ std::string(_layout) };
-	for (std::string _line; std::getline(_lines, _line);)
-	{
-		std::istringstream _tokens(_line);
-		std::string _kind;
-		_tokens >> _kind;
-		if (_kind == "float")
-		{
-			std::string _id;
-			_tokens >> _id;
-			if (_id == "profiler") return true;
-			continue;
-		}
-		if (_kind != "overlay" && _kind != "tabs") _tokens >> _kind;
-		if (_kind != "overlay" && _kind != "tabs") continue;
-		std::string _first;
-		_tokens >> _first;
-		if (_first == "profiler*") return true;
-		bool _marked = _first.ends_with('*');
-		for (std::string _tab; _tokens >> _tab;)
-		{
-			if (_tab == "profiler*") return true;
-			_marked |= _tab.ends_with('*');
-		}
-		if (!_marked && _first == "profiler") return true;
-	}
-	return false;
+	if (UpdateView(_layout, _immersive, _playing)) veka_shared_changed(model.get());
 }
 
-bool ProfilerPanel::Update(const char* _layout, bool _immersive, bool _playing)
+bool ProfilerPanel::UpdateView(const char* _layout, bool _immersive, bool _playing)
 {
 	ApplyControls();
 	const bool _resized = std::exchange(sizesChanged, false);
 	const bool _relayout = std::exchange(tableWidthChanged, false) || _resized;
 	if (_resized) EngineSettings::SaveSections(columnSettingsPath, { &columns });
+	const bool _wasSelected = selected;
 	if (_layout && lastLayout != _layout)
 	{
 		lastLayout = _layout;
-		selected = PanelIsSelected(lastLayout);
+		selected = DockPanelIsSelected(lastLayout, "profiler");
 	}
 	if (!frames || !selected || _immersive) return _relayout;
 
@@ -108,13 +83,20 @@ bool ProfilerPanel::Update(const char* _layout, bool _immersive, bool _playing)
 	const int _last = Profiler::GetLastFrame();
 	const auto& _history = Profiler::GetFrameTimes();
 	const bool _cleared = std::exchange(clearRequested, false);
-	if (view && !_cleared && view->requestedFrames == _requested && view->playing == _playing
-		&& view->latestFrame == _last && view->latestTime == _history[_last]) return _relayout;
+	const auto _now = std::chrono::steady_clock::now();
+	if (view && !_cleared && _wasSelected && view->requestedFrames == _requested &&
+		view->playing == _playing && view->paused == Profiler::paused)
+	{
+		if (view->latestFrame == _last && view->latestTime == _history[_last]) return _relayout;
+		if (_now - lastSample < std::chrono::milliseconds(100)) return _relayout;
+	}
 
+	lastSample = _now;
 	previousView = std::move(view);
 	view = std::make_unique<View>();
 	view->requestedFrames = _requested;
 	view->playing = _playing;
+	view->paused = Profiler::paused;
 	view->latestFrame = _last;
 	view->latestTime = _history[_last];
 	if (_cleared) return true;
@@ -220,7 +202,18 @@ VekaElement* ProfilerPanel::BuildTable()
 
 VekaElement* ProfilerPanel::Build()
 {
-	if (!selected) return veka_spacer();
+	return veka_view(nullptr, Body, this);
+}
+
+VekaElement* ProfilerPanel::Body(VekaContext*, void* _user)
+{
+	auto& _panel = *static_cast<ProfilerPanel*>(_user);
+	veka_shared_read(_panel.model.get());
+	return _panel.BuildView();
+}
+
+VekaElement* ProfilerPanel::BuildView()
+{
 	const auto _range = static_cast<int>(view ? view->requestedFrames : 60);
 	const auto _rangeLabel = std::format("Frames: {}", _range);
 	const std::string _summary = view && view->average > 0.f

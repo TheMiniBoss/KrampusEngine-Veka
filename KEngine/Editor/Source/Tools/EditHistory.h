@@ -64,6 +64,9 @@ namespace Krampus
 
 		bool CanUndo() const { return !undoStack.empty() && !pending; }
 		bool CanRedo() const { return !redoStack.empty() && !pending; }
+		bool IsRestoring() const { return pending; }
+		int UndoCount() const { return static_cast<int>(undoStack.size()); }
+		int RedoCount() const { return static_cast<int>(redoStack.size()); }
 		std::string UndoLabel() const { return undoStack.empty() ? "" : undoStack.back().label; }
 		std::string RedoLabel() const { return redoStack.empty() ? "" : redoStack.back().label; }
 		/// <summary>The changes that can be undone, oldest first, and those that can be redone, next first.</summary>

@@ -1,0 +1,9 @@
+veka-dock 1
+split horizontal
+  0.69 split vertical
+    0.72 split horizontal
+      0.207 tabs hierarchy*
+      0.793 tabs viewport*
+    0.28 tabs console content*
+  0.31 tabs inspector*
+hidden network history plugins command-palette animation-editor animation-graph shape-editor sprite-editor curve-editor shader-editor input-mapping input-debugger object-assets gameplay-tags shortcuts settings profiler

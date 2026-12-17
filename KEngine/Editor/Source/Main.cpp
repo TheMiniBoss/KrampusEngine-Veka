@@ -15,12 +15,15 @@
 #include <iostream>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "CrashReporter.h"
 #include "ProjectFile.h"
 
 namespace fs = std::filesystem;
+
+static bool BuildRunning();
 
 class GameModule
 {
@@ -45,6 +48,38 @@ class GameModule
 		if (_message != loadError) std::cerr << "[Editor] " << _message << std::endl;
 		loadError = _message;
 		return false;
+	}
+
+	bool StageCopy(std::error_code& _error)
+	{
+		if (liveDirectory.empty())
+		{
+			// Each process owns its reload copies. A writable project can host them when TEMP is restricted.
+			const std::string _session = "KrampusEditor_" + std::to_string(GetCurrentProcessId())
+				+ "_" + std::to_string(GetTickCount64());
+			const fs::path _temporary = fs::temp_directory_path(_error);
+			fs::path _directory = _temporary / _session;
+			if (_error || !fs::create_directory(_directory, _error))
+			{
+				_directory = fs::current_path(_error) / "Saved" / "Editor" / "Reload" / _session;
+				if (_error) return false;
+				if (!fs::create_directories(_directory, _error))
+				{
+					if (!_error) _error = std::make_error_code(std::errc::file_exists);
+					return false;
+				}
+			}
+			liveDirectory = std::move(_directory);
+		}
+
+		const fs::path _copy = liveDirectory / ("EditorModule_live_" + std::to_string(++counter) + ".dll");
+		if (!CopyFileW(source.c_str(), _copy.c_str(), TRUE))
+		{
+			_error = { static_cast<int>(GetLastError()), std::system_category() };
+			return false;
+		}
+		liveCopy = _copy;
+		return true;
 	}
 
 public:
@@ -85,6 +120,11 @@ public:
 		return handle != nullptr;
 	}
 
+	bool IsLoadedDirectly() const
+	{
+		return IsLoaded() && liveCopy.empty();
+	}
+
 	/// <summary>Timestamp of EditorModule.dll on disk, or a default value if it does not exist.</summary>
 	fs::file_time_type DiskStamp() const
 	{
@@ -99,46 +139,36 @@ public:
 		return _stamp != fs::file_time_type{ } && _stamp != loadedStamp;
 	}
 
-	/// <returns>False while another program (the linker) still has EditorModule.dll open: loading it now would load half a file.</returns>
-	bool IsFileReady() const
+	/// <returns>False while a linker is writing EditorModule.dll or the file cannot be read.</returns>
+	bool IsFileReady(DWORD _shareMode = 0) const
 	{
-		const HANDLE _file = CreateFileW(source.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+		const HANDLE _file = CreateFileW(source.c_str(), GENERIC_READ, _shareMode, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
 		if (_file == INVALID_HANDLE_VALUE) return false;
 		CloseHandle(_file);
 		return true;
 	}
 
 	/// <summary>
-	/// Loads a fresh copy of EditorModule.dll and starts the game in the host window.
-	/// A failed copy or load (the linker may still be writing) is retried later; a failed GameInit is not, until the next build.
+	/// Starts the editor from a reloadable copy or loads the original module if staging is unavailable.
+	/// A failed load is retried later. A failed GameInit waits for another build or a manual reload.
 	/// </summary>
 	bool Load(sf::RenderWindow& _window)
 	{
 		const fs::file_time_type _stamp = DiskStamp();
 		if (_stamp == fs::file_time_type{ }) return false;
 
-		std::error_code _error;
-		if (liveDirectory.empty())
-		{
-			// A running editor only needs read access to the staged build. Each process owns its reload copies.
-			const fs::path _temporary = fs::temp_directory_path(_error);
-			if (_error) return LoadFailed("Cannot locate the reload directory", _error);
-			const fs::path _directory = _temporary / ("KrampusEditor_" + std::to_string(GetCurrentProcessId())
-				+ "_" + std::to_string(GetTickCount64()));
-			fs::create_directory(_directory, _error);
-			if (_error) return LoadFailed("Cannot create the reload directory", _error);
-			liveDirectory = _directory;
-		}
-		liveCopy = liveDirectory / ("EditorModule_live_" + std::to_string(++counter) + ".dll");
-		if (!CopyFileW(source.c_str(), liveCopy.c_str(), TRUE))
-			return LoadFailed("Cannot copy EditorModule.dll", { static_cast<int>(GetLastError()), std::system_category() });
+		std::error_code _stagingError;
+		const bool _staged = StageCopy(_stagingError);
+		if (!_staged && (BuildRunning() || !IsFileReady(FILE_SHARE_READ)))
+			return LoadFailed("Cannot stage EditorModule.dll and the original module is busy", _stagingError);
 
 		// SFML and Steam are staged next to the executable, while the copied module lives in the reload directory.
-		handle = LoadLibraryExW(liveCopy.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+		const fs::path& _module = _staged ? liveCopy : source;
+		handle = LoadLibraryExW(_module.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
 		if (!handle)
 		{
 			const std::error_code _loadError(static_cast<int>(GetLastError()), std::system_category());
-			fs::remove(liveCopy, _error);
+			DiscardCopy();
 			return LoadFailed("Cannot load EditorModule.dll", _loadError);
 		}
 		loadError.clear();
@@ -150,12 +180,17 @@ public:
 		{
 			std::cerr << "[Editor] EditorModule.dll does not export GameInit/GameFrame/GameShutdown" << std::endl;
 			loadedStamp = _stamp;
+			shutdown = nullptr;
 			Unload();
 			return false;
 		}
 
 		loadedStamp = _stamp;
-		std::cout << "[Editor] Game loaded (" << liveCopy.filename().string() << ")" << std::endl;
+		if (!_staged)
+			std::cerr << "[Editor] Loading EditorModule.dll directly because its reload copy could not be created ("
+				<< _stagingError.value() << "): " << _stagingError.message()
+				<< " Close the editor before rebuilding the module." << std::endl;
+		std::cout << "[Editor] Game loaded (" << _module.filename().string() << ")" << std::endl;
 		if (!_init(&_window))
 		{
 			Unload();
@@ -168,20 +203,28 @@ public:
 	{
 		if (!handle) return;
 
-		shutdown();
+		if (shutdown) shutdown();
 		FreeLibrary(handle);
 		handle = nullptr;
 		frame = nullptr;
 		shutdown = nullptr;
 
-		std::error_code _error;
-		fs::remove(liveCopy, _error);
+		DiscardCopy();
 	}
 
 	/// <returns>False when the game wants to quit.</returns>
 	bool Frame()
 	{
 		return frame();
+	}
+
+private:
+	void DiscardCopy()
+	{
+		if (liveCopy.empty()) return;
+		std::error_code _error;
+		fs::remove(liveCopy, _error);
+		liveCopy.clear();
 	}
 };
 
@@ -329,11 +372,16 @@ int main()
 		bool _reload = false;
 
 		const bool _f5 = _window.hasFocus() && sf::Keyboard::isKeyPressed(sf::Keyboard::Key::F5);
-		if (_f5 && !_f5Held) _reload = true;
+		const bool _directModule = _game.IsLoadedDirectly();
+		if (_f5 && !_f5Held)
+		{
+			if (_directModule) std::cout << "[Editor] Close the editor to rebuild or reload the directly loaded module." << std::endl;
+			else _reload = true;
+		}
 		_f5Held = _f5;
 
 		// A build is reloaded once its timestamp stayed the same for a whole poll interval, i.e. the linker is done.
-		if (_pollClock.getElapsedTime().asSeconds() > 0.5f)
+		if (!_directModule && _pollClock.getElapsedTime().asSeconds() > 0.5f)
 		{
 			_pollClock.restart();
 			const fs::file_time_type _stamp = _game.DiskStamp();
@@ -357,7 +405,7 @@ int main()
 
 		if (_reload)
 		{
-			std::cout << "[Editor] Reloading EditorModule.dll..." << std::endl;
+			if (_game.IsLoaded()) std::cout << "[Editor] Reloading EditorModule.dll..." << std::endl;
 			// The module saves the scene being edited when it stops and opens it again when it starts (see Session.cpp).
 			SetEnvironmentVariableW(L"KRAMPUS_HOT_RELOAD", L"1");
 			_game.Unload();

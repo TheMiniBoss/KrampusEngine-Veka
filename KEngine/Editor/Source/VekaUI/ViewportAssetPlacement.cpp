@@ -90,13 +90,7 @@ void EditorLayer::PlaceContentAsset(VekaContext* _cx, const VekaDragItem* _items
 	const std::string_view _folder(_kind->folder);
 	if (_folder == "Scenes")
 	{
-		context.pendingScene = _file;
-		if (context.SceneDirty())
-		{
-			droppedSceneError.clear();
-			veka_state_set_bool(_cx, droppedSceneOpen, true);
-		}
-		else OpenDroppedScene(_cx);
+		RequestSceneAction(_cx, SceneAction::Open, _file);
 		return;
 	}
 	if (_folder == "Textures" && !M_TEXTURE.GetSharedTexture(String(ContentPath::AssetNameOf(_file)))) return;
@@ -112,8 +106,7 @@ void EditorLayer::CancelAssetDrop(VekaContext* _cx, void* _user)
 	const bool _placing = _editor.assetPlacement.has_value();
 	veka_drag_cancel();
 	_editor.ClearAssetPlacement();
-	if (!_placing && !_editor.context.pendingScene.empty()) CancelDroppedScene(_cx, _user);
-	else if (!_placing) EscapeViewportMode(_cx, _user);
+	if (!_placing) EscapeViewportMode(_cx, _user);
 }
 
 void EditorLayer::ClearAssetPlacement()
@@ -183,62 +176,4 @@ void EditorLayer::DrawAssetPreview(VekaCanvasCtx* _canvas, float _width, float _
 	veka_canvas_fill(_canvas, _label.get(), { 0.09f, 0.1f, 0.12f, 0.9f }, VEKA_FILL_RULE_NON_ZERO);
 	veka_canvas_text_styled(_canvas, _caption.c_str(), _x, _y, 0.f, _ink);
 	veka_canvas_text_styled(_canvas, "Escape to cancel", _x, _y + 18.f, 0.f, { 0.88f, 0.88f, 0.89f, 1.f });
-}
-
-VekaElement* EditorLayer::BuildDroppedSceneSheet(VekaElement* _body)
-{
-	if (context.pendingScene.empty()) return _body;
-	VekaElement* _cancel = veka_keyboard_shortcut(veka_button("Cancel", CancelDroppedScene, this), "escape", 0);
-	VekaElement* _buttons[]{ _cancel, veka_button("Discard and Open", DiscardAndOpenDroppedScene, this),
-		veka_button("Save and Open", SaveAndOpenDroppedScene, this) };
-	std::vector<VekaElement*> _parts{ veka_font_weight(veka_text("Save changes before opening the scene?"), VEKA_WEIGHT_SEMIBOLD),
-		veka_text("The current scene has unsaved changes."), veka_hstack(8.f, _buttons, std::size(_buttons)) };
-	if (!droppedSceneError.empty()) _parts.push_back(veka_foreground(veka_text(droppedSceneError.c_str()), refusedColor));
-	VekaElement* _dialog = veka_padding(veka_vstack(12.f, _parts.data(), _parts.size()), 16.f);
-	return veka_sheet(_body, droppedSceneOpen, veka_interactive_dismiss_disabled(_dialog, true));
-}
-
-void EditorLayer::OpenDroppedScene(VekaContext* _cx)
-{
-	if (context.pendingScene.empty() || context.playing) return;
-	ClearIsolation();
-	CloseMeasureTool();
-	CloseHudEditing();
-	context.history.Clear();
-	context.sceneChanges = context.savedChanges = 0;
-	context.Select(nullptr);
-	context.selectedWidget = nullptr;
-	contextActor.reset();
-	context.scenePath = std::exchange(context.pendingScene, {});
-	context.hasSnapshot = false;
-	engine.GetLevelManager()->SetLevel<SceneLevel>()->SetScenePath(context.scenePath);
-	engine.SetLevelPaused(true);
-	veka_state_set_bool(_cx, droppedSceneOpen, false);
-	viewportChanged = true;
-}
-
-void EditorLayer::SaveAndOpenDroppedScene(VekaContext* _cx, void* _user)
-{
-	auto& _editor = *static_cast<EditorLayer*>(_user);
-	Level* _level = _editor.context.GetLevel();
-	if (!_level || _editor.context.scenePath.empty() || !Scene::Save(*_level, _editor.context.scenePath))
-	{
-		_editor.droppedSceneError = "The current scene could not be saved.";
-		_editor.viewportChanged = true;
-		return;
-	}
-	_editor.OpenDroppedScene(_cx);
-}
-
-void EditorLayer::DiscardAndOpenDroppedScene(VekaContext* _cx, void* _user)
-{
-	static_cast<EditorLayer*>(_user)->OpenDroppedScene(_cx);
-}
-
-void EditorLayer::CancelDroppedScene(VekaContext* _cx, void* _user)
-{
-	auto& _editor = *static_cast<EditorLayer*>(_user);
-	_editor.context.pendingScene.clear();
-	veka_state_set_bool(_cx, _editor.droppedSceneOpen, false);
-	_editor.viewportChanged = true;
 }

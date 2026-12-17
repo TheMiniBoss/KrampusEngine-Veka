@@ -2,6 +2,7 @@
 
 #include "Core/Layer.h"
 #include "EditorSettings.h"
+#include "Notifications.h"
 #include "Utilities/Math/Transform.h"
 #include "ViewportSettings.h"
 #include <veka.h>
@@ -20,6 +21,7 @@ namespace Krampus
 	class Engine;
 	class ConsolePanel;
 	class InspectorPanel;
+	class NetworkPanel;
 	class ProfilerPanel;
 	class ITransformable;
 	class Widget;
@@ -228,11 +230,11 @@ namespace Krampus
 		static void ShowPanel(VekaContext* _context, void* _user);
 		static void ResetLayout(VekaContext* _context, void* _user);
 		static void Quit(VekaContext* _context, void* _user);
-		static void MinimizeWindow(VekaContext*, void* _user);
-		static void ToggleMaximizedWindow(VekaContext*, void* _user);
-		static void CloseWindow(VekaContext*, void* _user);
-		static void CaptionGeometry(VekaContext*, float _x, float _y, float _width, float _height, void* _user);
-		static void DrawWindowSizeIcon(VekaCanvasCtx* _canvas, float _width, float _height, void* _user);
+		static void NewScene(VekaContext*, void* _user);
+		static void BrowseScenes(VekaContext*, void* _user);
+		static void SaveScene(VekaContext*, void* _user);
+		static void SaveSceneAs(VekaContext*, void* _user);
+		static void ApplyWindowCommand(VekaWindowCommand _command, void* _user);
 		static void TogglePlay(VekaContext* _context, void* _user);
 		static void ToggleGamePause(VekaContext* _context, void* _user);
 		static void AdvanceGameFrame(VekaContext* _context, void* _user);
@@ -270,9 +272,10 @@ namespace Krampus
 		static void EscapeViewportMode(VekaContext*, void* _user);
 		static void DrawViewportGuides(VekaCanvasCtx* _canvas, float _width, float _height, void* _user);
 
-		VekaElement* BuildMenu();
+		VekaElement* WithAppCommands(VekaElement* _body);
 		VekaElement* BuildTitleBar();
 		VekaElement* BuildDock();
+		VekaElement* BuildHistoryPanel();
 		VekaElement* BuildHierarchyPanel();
 		VekaElement* BuildHierarchyRename(VekaElement* _body);
 		void UpdateHierarchy();
@@ -313,11 +316,21 @@ namespace Krampus
 		void ClearAssetPlacement();
 		void UpdateAssetPreview();
 		void DrawAssetPreview(VekaCanvasCtx* _canvas, float _width, float _height) const;
-		VekaElement* BuildDroppedSceneSheet(VekaElement* _body);
-		void OpenDroppedScene(VekaContext* _cx);
-		static void SaveAndOpenDroppedScene(VekaContext* _cx, void* _user);
-		static void DiscardAndOpenDroppedScene(VekaContext* _cx, void* _user);
-		static void CancelDroppedScene(VekaContext* _cx, void* _user);
+		enum class SceneAction { None, Open, New, Quit };
+		enum class SceneDialog { None, Browse, SaveAs, Confirm };
+		struct SceneChoice { EditorLayer* editor; std::filesystem::path path; std::string label; };
+
+		bool CanEditScene() const;
+		void SetSceneDialog(VekaContext*, SceneDialog _dialog);
+		void RequestSceneAction(VekaContext*, SceneAction _action, std::filesystem::path _path = {});
+		void ApplySceneAction(VekaContext*);
+		bool WriteScene(const std::filesystem::path& _path);
+		VekaElement* BuildSceneDialog(VekaElement* _body);
+		static void OpenSceneChoice(VekaContext*, void* _user);
+		static void SaveAndContinue(VekaContext*, void* _user);
+		static void DiscardAndContinue(VekaContext*, void* _user);
+		static void CommitSceneName(VekaContext*, void* _user);
+		static void CancelSceneDialog(VekaContext*, void* _user);
 		VekaElement* BuildStatusBar() const;
 		VekaElement* BuildViewport();
 		VekaElement* BuildViewportToolbar();
@@ -334,10 +347,12 @@ namespace Krampus
 		VekaElement* BuildPlayControls();
 		void LoadLayout();
 		void RefreshStatus();
+		void UpdateHistoryPanel();
 		void SaveLayout();
 		void ReleaseHost();
 		void AttachWindowFrame();
 		void DetachWindowFrame();
+		void SyncWindowFrame();
 		bool Resize(sf::Vector2u _size);
 		void UpdateCursor();
 		void CaptureViewport();
@@ -405,7 +420,7 @@ namespace Krampus
 
 		Engine& engine;
 		sf::RenderWindow& window;
-		sf::FloatRect captionBounds;
+		std::uint64_t windowContextId = 0;
 		bool customWindowFrame = false;
 		EditorSettings editorSettings;
 		ViewportSettings viewportSettings;
@@ -434,10 +449,15 @@ namespace Krampus
 		EditorContext context;
 		std::unique_ptr<ConsolePanel> console;
 		std::unique_ptr<InspectorPanel> inspector;
+		std::unique_ptr<NetworkPanel> network;
+		Notifications notifications;
 		std::unique_ptr<ProfilerPanel> profiler;
 		VekaHost* host = nullptr;
 		VekaState* layout = nullptr;
 		VekaState* focusedPanel = nullptr;
+		VekaState* historySelection = nullptr;
+		int historyStep = 0;
+		bool historyEnabled = false;
 		VekaState* gizmoTool = nullptr;
 		VekaState* gizmoLocal = nullptr;
 		VekaState* gizmoPivot = nullptr;
@@ -452,7 +472,8 @@ namespace Krampus
 		VekaState* overlayFilter = nullptr;
 		VekaState* bookmarkRenameOpen = nullptr;
 		VekaState* bookmarkRenameText = nullptr;
-		VekaState* droppedSceneOpen = nullptr;
+		VekaState* sceneDialogOpen = nullptr;
+		VekaState* sceneFileName = nullptr;
 		VekaState* hierarchyFilter = nullptr;
 		VekaState* hierarchySelection = nullptr;
 		VekaState* hierarchyReveal = nullptr;
@@ -476,7 +497,11 @@ namespace Krampus
 		std::optional<AssetPlacement> assetPlacement;
 		std::filesystem::path assetPreviewFile;
 		BillboardTexture assetPreviewTexture;
-		std::string droppedSceneError;
+		SceneDialog sceneDialog = SceneDialog::None;
+		SceneAction sceneAction = SceneAction::None;
+		int stagedSceneSerial = -1;
+		std::vector<SceneChoice> sceneChoices;
+		std::string sceneDialogError;
 		std::array<BookmarkSlot, 9> bookmarkSlots{};
 		std::array<std::optional<CameraBookmark>, 9> bookmarks;
 		std::string bookmarkScene;
@@ -526,11 +551,13 @@ namespace Krampus
 		bool hasOverlay = false;
 		std::array<std::optional<sf::Cursor>, VEKA_CURSOR_CROSSHAIR + 1> cursors;
 		std::optional<VekaCursor> currentCursor;
+		bool cursorNeedsUpdate = false;
 		std::vector<PanelAction> panelActions;
 		std::string lastLayout;
 		std::string sceneName;
 		std::size_t actorCount = 0;
 		int fps = 0;
+		double nextFpsUpdate = 0.0;
 		double now = 0.0;
 	};
 }
