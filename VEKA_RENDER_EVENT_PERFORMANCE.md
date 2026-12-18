@@ -83,3 +83,29 @@ En envoyant 256 mouvements avant chaque rendu pendant six images, Krampus attein
 Le coût principal se reproduit dans le dock Veka seul. `on_overlay_drag` écrit la position dans l’état `moving` à chaque mouvement. `dock.Space` lit cet état dans sa construction et recalcule les zones et overlays. Avant de traiter l’événement suivant, `Surface::handle_event` appelle `frame()` si l’arbre est invalide pour maintenir le hit-test à jour. Le dock peut donc reconstruire l’arbre plusieurs fois entre deux rendus. Les nombreux contrôles et cellules du Profiler dans Krampus augmentent le coût de chaque passage. Voir `plugins/dock/src/lib.rs` aux lignes 623 et 804, et `crates/veka-ui/src/surface.rs` à la ligne 858 dans Veka 0.46.0 (`0218df4`).
 
 Les mesures sont disponibles dans `Intermediate/VekaFloatingProfilerDiagnostic/`. `before/` contient le test avec le Profiler en pause, `verified-031/` et `verified-046/` le comparatif de l’hôte minimal, et `verified-editor/` les essais avec Krampus. Le banc SFML/Veka autonome se trouve dans `Intermediate/VekaDragRetest/DockPerf.cpp`.
+
+## Retest du 18 décembre 2026 avec Veka 0.49.0 et le correctif 0.46.2
+
+Les mêmes exécutables SFML/OpenGL ont comparé le SDK et le plugin de dock 0.46.0 (`0218df4`), la branche principale 0.49.0 (`fa5a076`) et la branche corrective 0.46.2 (`6f2ec9f`). Chaque essai standard compte 120 images mesurées après 60 images de chauffe. Le test à 256 mouvements compte six images mesurées. Le panneau se déplace jusqu’à la même position dans les trois essais du dock seul.
+
+| Mesure en ms par image | 0.46.0 | 0.49.0 | 0.46.2 avec correctif |
+|---|---:|---:|---:|
+| Dock seul, traitement de 16 mouvements pendant le déplacement, médiane | 17,87 | 16,80 | 0,08 |
+| Krampus, `Events` pendant le déplacement à 16 mouvements, médiane / p95 | 79,30 / 92,39 | 73,93 / 79,58 | 4,97 / 6,96 |
+| Krampus, `Editor` pendant le même déplacement, médiane | 8,72 | 8,31 | 5,45 |
+| Krampus, pic dans `Events` à 256 mouvements | 1 265,21 | 1 240,72 | 15,61 |
+
+Le gel persistait avec la branche principale 0.49.0. Le correctif `418d5ea` de la branche `fix/event-performance` maintient le hit-test des mouvements sur la géométrie de la dernière image et reporte la reconstruction au rendu. Les CSV, journaux et captures de ce retest sont dans `Intermediate/VekaPerfUpstream/bench-*/`.
+
+## Retest avec Veka 0.51.0
+
+Veka 0.51.0 (`0bc6249`) inclut le correctif intégré à la branche principale dans la PR nº 154. Le même banc SFML/OpenGL confirme que le panneau reste déplaçable et arrive à la même position dans l’hôte minimal.
+
+| Mesure en ms par image | 0.49.0 | 0.51.0 |
+|---|---:|---:|
+| Dock seul, traitement de 16 mouvements pendant le déplacement, médiane | 16,80 | 0,09 |
+| Krampus, `Events` pendant le déplacement à 16 mouvements, médiane / p95 | 73,93 / 79,58 | 5,87 / 10,85 |
+| Krampus, `Editor` pendant le même déplacement, médiane | 8,31 | 6,54 |
+| Krampus, pic dans `Events` à 256 mouvements | 1 240,72 | 24,48 |
+
+Les CSV, journaux et captures sont dans `Intermediate/VekaPerfUpstream/bench-main051/`.

@@ -341,7 +341,8 @@ int main()
 #else
 	sf::RenderWindow _window(sf::VideoMode({ 1600u, 900u }), _baseTitle);
 #endif
-	_window.setVerticalSyncEnabled(true);
+	_window.setVerticalSyncEnabled(false);
+	_window.setFramerateLimit(0);
 	// The logo in the title bar and the taskbar (the exe has it too: PackTool --icon, KEngine/Editor/CMakeLists.txt), 64 px (a 650 px
 	// picture shows in the title bar but not in the taskbar).
 	sf::Image _icon;

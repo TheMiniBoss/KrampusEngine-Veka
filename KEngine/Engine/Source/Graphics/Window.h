@@ -44,21 +44,23 @@ namespace Krampus
 		}
 
 		/// <summary>
-		/// Sets the target framerate limit in frames per second.
+		/// Sets the target framerate limit for the window owned by the engine.
 		/// </summary>
 		/// <param name="_limit">Framerate limit (0 for unlimited).</param>
 		virtual void SetFramerateLimit(const UInt& _limit)
 		{
-			window->setFramerateLimit(_limit);
+			if (window == &ownWindow)
+				window->setFramerateLimit(_limit);
 		}
 
 		/// <summary>
-		/// Enables or disables vertical synchronization (VSync).
+		/// Enables or disables vertical synchronization for the window owned by the engine.
 		/// </summary>
 		/// <param name="_enabled">True to enable VSync, false to disable.</param>
 		virtual void SetVerticalSyncEnabled(const Bool& _enabled)
 		{
-			window->setVerticalSyncEnabled(_enabled);
+			if (window == &ownWindow)
+				window->setVerticalSyncEnabled(_enabled);
 		}
 
 		/// <summary>
@@ -227,7 +229,8 @@ namespace Krampus
 		virtual void Create(const String& _name, const UVector2& _windowSize, const bool& _fullscreen);
 
 		/// <summary>
-		/// Uses a window created and owned by the host application. Close() then leaves it open.
+		/// Uses a window created and owned by the host application, which also controls its frame pacing.
+		/// Close() leaves the host window open.
 		/// The window must outlive this object.
 		/// </summary>
 		/// <param name="_hostWindow">Already opened window.</param>

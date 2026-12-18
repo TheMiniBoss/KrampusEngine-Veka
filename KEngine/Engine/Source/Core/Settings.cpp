@@ -182,7 +182,7 @@ void TimeSettings::Apply()
 void TimeSettings::ApplyToLevel(Level& _level)
 {
 	_level.GetTimerManager().SetTimerScale(timeScale);
-	// The window limit is only touched when the cap really changes (the editor window keeps its vertical sync otherwise).
+	// Apply the window limit only when the configured cap changes.
 	if (_level.GetTimerManager().GetMaxFrameRate() != static_cast<unsigned int>(std::max(0, maxFrameRate)))
 		_level.GetTimerManager().SetMaxFrameRate(static_cast<unsigned int>(std::max(0, maxFrameRate)));
 }

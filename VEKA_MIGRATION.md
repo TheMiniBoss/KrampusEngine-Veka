@@ -2,6 +2,8 @@
 
 The `KRAMPUS_EDITOR_UI` CMake option selects one editor backend per build. `Imgui` is the default. `Veka` requires SDK v0.46.0 or newer for the application menus and produces `Krampus Engine Veka.exe` in the `EditorVeka` binary directory. Set `Veka_DIR` to the SDK's `cmake` directory or `VEKA_SDK` to the SDK root.
 
+The Debug Veka editor was rebuilt and verified with the 0.51.0 SDK and its matching dock plugin. Use this pair to pick up the pointer-move performance fix for floating panels. [Floating Profiler measurements](VEKA_RENDER_EVENT_PERFORMANCE.md#retest-avec-veka-0510)
+
 | Panel or tool | Status | Veka API |
 |---|---|---|
 | Title bar, main menu, status bar and dock layout | Veka draws the application menu with File, Edit, View, Tools and Settings. F10 opens it from the keyboard. Veka WindowControls sends minimize, maximize, restore and close commands to the SFML window. Windows handles caption dragging, edge resizing and the maximized work area. Default splits, internal detach, layout save and restoration are integrated. | `veka_commands`, `veka_command_group`, `veka_command_menu`, `veka_menu_bar`, `veka_window_controls`, `veka_host_set_window_command_callback`, `veka_host_window_region_at`, `veka_plugin_view` |
